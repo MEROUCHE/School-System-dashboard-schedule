@@ -1,0 +1,15 @@
+.class-filters {
+  margin-block-end: var(--space-5);
+}
+.class-list-link {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: var(--color-accent);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+.class-list-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

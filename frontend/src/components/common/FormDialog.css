@@ -1,0 +1,106 @@
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(31, 42, 46, 0.28);
+  z-index: 200;
+}
+.dialog-content {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: min(520px, 100vw);
+  background: var(--color-surface);
+  border-inline-start: var(--border-width) solid var(--color-border);
+  box-shadow: var(--shadow-dialog);
+  z-index: 201;
+  display: flex;
+  flex-direction: column;
+  animation: dialog-in 180ms ease;
+}
+.dialog-lg {
+  inline-size: min(680px, 100vw);
+}
+.dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border-block-end: var(--border-width) solid var(--color-border);
+}
+.dialog-title {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--color-ink);
+}
+.dialog-description {
+  margin-block-start: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  line-height: var(--leading-normal);
+}
+.dialog-close {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  color: var(--color-muted);
+  flex-shrink: 0;
+}
+.dialog-close:hover {
+  color: var(--color-ink);
+  background: var(--color-page);
+}
+.dialog-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+.dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6);
+  border-block-start: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-alt);
+}
+.dialog-footer .btn {
+  min-inline-size: 96px;
+}
+@keyframes dialog-in {
+  from {
+    transform: translateX(16px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+@media (max-width: 700px) {
+  .dialog-content {
+    inset: 0;
+    inline-size: 100vw;
+    border: 0;
+    border-radius: 0;
+  }
+  .dialog-header,
+  .dialog-body,
+  .dialog-footer {
+    padding-inline: var(--space-5);
+  }
+  .dialog-footer .btn {
+    flex: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog-content {
+    animation: none;
+  }
+}

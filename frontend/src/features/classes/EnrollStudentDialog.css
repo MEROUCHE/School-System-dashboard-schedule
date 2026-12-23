@@ -1,0 +1,58 @@
+.enroll-warning {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.enroll-warning-detail {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.enroll-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.enroll-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+.enroll-student {
+  flex: 1;
+  min-inline-size: 0;
+}
+.enroll-name {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-ink);
+}
+.enroll-meta {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  margin-block-start: 2px;
+}
+.enroll-error,
+.enroll-error-inline {
+  font-size: var(--text-sm);
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+  border: 1px solid #efdbdb;
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+@media (max-width: 700px) {
+  .enroll-row {
+    flex-wrap: wrap;
+  }
+  .enroll-row .btn {
+    inline-size: 100%;
+  }
+}

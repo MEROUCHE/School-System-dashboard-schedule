@@ -1,0 +1,78 @@
+/*
+  Design tokens for Lycée.
+  Light theme only for now; values are variables so a dark theme can be added later.
+  Contrast checked (WCAG AA): ink on surface 14.7:1, muted on surface 6.4:1,
+  accent on white 7.5:1, white on accent 7.5:1, white on primary 16.6:1,
+  danger 5.9:1, success 5.3:1, warning 6.2:1.
+*/
+:root {
+  /* Colour */
+  --color-page: #f7f8f7;
+  --color-surface: #ffffff;
+  --color-surface-alt: #fbfcfb;
+  --color-ink: #1f2a2e;
+  --color-muted: #566166; /* 6.4:1 on white, 5.6:1 on accent-soft */
+  --color-border: #e3e6e4;
+  --color-border-strong: #cfd6d3;
+
+  --color-accent: #0b5f5a; /* deep ink-teal */
+  --color-accent-hover: #094e4a;
+  --color-accent-soft: #e8f2f1;
+  --color-accent-line: #b9d8d5;
+
+  --color-primary: #1c1f1e;
+  --color-primary-hover: #000000;
+  --color-on-primary: #ffffff;
+
+  --color-success: #1f7a55;
+  --color-success-soft: #e9f5f0;
+  --color-warning: #8a5605;
+  --color-warning-soft: #fbf3e6;
+  --color-danger: #b23b3b;
+  --color-danger-soft: #f9eeee;
+
+  --color-focus: #0b5f5a;
+
+  /* Typography */
+  --font-sans:
+    'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-serif: 'Source Serif 4', 'Iowan Old Style', 'Palatino', Georgia, serif;
+
+  --text-xs: 0.75rem; /* 12 */
+  --text-sm: 0.875rem; /* 14 */
+  --text-base: 1rem; /* 16 */
+  --text-md: 1.25rem; /* 20 */
+  --text-lg: 1.75rem; /* 28 */
+  --text-xl: 2.5rem; /* 40 */
+
+  --leading-tight: 1.2;
+  --leading-normal: 1.5;
+  --leading-loose: 1.7;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  --tracking-caps: 0.12em;
+
+  /* Spacing (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 48px;
+  --space-10: 64px;
+
+  /* Layout */
+  --radius-sm: 4px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --border-width: 1px;
+  --shadow-dialog: 0 8px 24px rgba(31, 42, 46, 0.08), 0 1px 2px rgba(31, 42, 46, 0.04);
+  --transition: 180ms ease;
+  --content-max: 1280px;
+}
