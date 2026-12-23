@@ -1,0 +1,27 @@
+.curriculum-filters {
+  margin-block-end: var(--space-5);
+}
+.curriculum-slots {
+  margin-block-end: var(--space-5);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius);
+}
+.curriculum-slots-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-block-end: var(--space-2);
+  flex-wrap: wrap;
+}
+.curriculum-slots-label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-ink);
+}
+.curriculum-slots-value {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}

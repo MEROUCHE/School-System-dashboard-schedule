@@ -1,0 +1,105 @@
+.class-detail-actions {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.class-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-end: var(--space-5);
+}
+.class-capacity {
+  max-inline-size: 420px;
+  margin-block-end: var(--space-7);
+}
+.detail-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.detail-caption {
+  margin-block-end: var(--space-3);
+}
+.detail-dialog-error,
+.class-overview-card .detail-dialog-error {
+  font-size: var(--text-sm);
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+}
+.staffing-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  padding: var(--space-5);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius);
+}
+.staffing-summary-bar {
+  inline-size: min(280px, 40%);
+}
+.staffing-summary-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-md);
+  color: var(--color-ink);
+}
+.staffing-summary-note {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.class-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-5);
+}
+.class-overview-card {
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius);
+  padding: var(--space-6);
+}
+.fact-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.fact-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-block-end: var(--space-3);
+  border-block-end: var(--border-width) solid var(--color-border);
+  font-size: var(--text-sm);
+}
+.fact-list > div:last-child {
+  border: 0;
+  padding: 0;
+}
+.fact-list dt {
+  color: var(--color-muted);
+}
+.fact-list dd {
+  color: var(--color-ink);
+  font-weight: var(--weight-medium);
+}
+
+@media (max-width: 700px) {
+  .class-detail-actions {
+    inline-size: 100%;
+  }
+  .class-detail-actions > * {
+    flex: 1;
+    justify-content: center;
+  }
+  .staffing-summary {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .staffing-summary-bar {
+    inline-size: 100%;
+  }
+}

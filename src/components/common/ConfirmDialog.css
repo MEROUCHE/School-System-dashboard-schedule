@@ -1,0 +1,13 @@
+.confirm-body {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  line-height: var(--leading-loose);
+}
+.confirm-error {
+  padding: var(--space-3);
+  border: 1px solid #efdbdb;
+  background: var(--color-danger-soft);
+  border-radius: var(--radius-sm);
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+}
