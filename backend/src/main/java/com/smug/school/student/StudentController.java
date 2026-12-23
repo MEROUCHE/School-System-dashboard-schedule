@@ -1,6 +1,7 @@
 package com.smug.school.student;
 
 import com.smug.school.common.PageResponse;
+import com.smug.school.enrollment.EnrollmentStatus;
 import com.smug.school.enrollment.dto.EnrollmentResponse;
 import com.smug.school.student.dto.StudentRequest;
 import com.smug.school.student.dto.StudentResponse;
@@ -27,9 +28,12 @@ public class StudentController {
     @GetMapping
     public PageResponse<StudentResponse> list(
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) Long classId,
+            @RequestParam(required = false) EnrollmentStatus status,
+            @RequestParam(required = false) Long academicYearId,
             @PageableDefault(size = 20) Pageable pageable
     ) {
-        return service.findAll(search, pageable);
+        return service.findAll(search, classId, status, academicYearId, pageable);
     }
 
     @GetMapping("/{id}")

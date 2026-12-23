@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface SchoolClassRepository extends JpaRepository<SchoolClass, Long> {
@@ -28,6 +29,9 @@ public interface SchoolClassRepository extends JpaRepository<SchoolClass, Long> 
 
     @EntityGraph(attributePaths = {"level", "stream", "academicYear", "homeRoom"})
     Optional<SchoolClass> findWithDetailsById(Long id);
+
+    @EntityGraph(attributePaths = {"level", "stream", "academicYear", "homeRoom"})
+    List<SchoolClass> findByAcademicYearIdOrderByNameAsc(Long academicYearId);
 
     boolean existsByAcademicYearIdAndName(Long academicYearId, String name);
 

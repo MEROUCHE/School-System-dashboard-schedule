@@ -70,6 +70,23 @@ public class AcademicYearService {
                 .orElseThrow(() -> new NotFoundException("Academic year not found with id: " + id));
     }
 
+    public Long resolveEffectiveYearId(Long academicYearId) {
+        if (academicYearId != null) {
+            return getOrThrow(academicYearId).getId();
+        }
+        return repository.findFirstByOrderByStartDateDesc()
+                .map(AcademicYear::getId)
+                .orElse(null);
+    }
+
+    public AcademicYear resolveOrThrow(Long academicYearId) {
+        if (academicYearId != null) {
+            return getOrThrow(academicYearId);
+        }
+        return repository.findFirstByOrderByStartDateDesc()
+                .orElseThrow(() -> new NotFoundException("No academic year found"));
+    }
+
     private void validateDates(AcademicYearRequest request) {
         if (!request.endDate().isAfter(request.startDate())) {
             throw new BadRequestException("End date must be after start date");

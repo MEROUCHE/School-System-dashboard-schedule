@@ -7,12 +7,17 @@ import org.springframework.stereotype.Component;
 public class StudentMapper {
 
     public StudentResponse toResponse(Student entity) {
+        return toResponse(entity, null);
+    }
+
+    public StudentResponse toResponse(Student entity, StudentResponse.ActiveClassSummary activeClass) {
         return new StudentResponse(
                 entity.getId(),
                 entity.getFirstName(),
                 entity.getLastName(),
                 entity.getBirthDate(),
-                entity.getBirthPlace()
+                entity.getBirthPlace(),
+                activeClass
         );
     }
 

@@ -6,7 +6,9 @@ public record TeacherResponse(
         String lastName,
         String email,
         SubjectSummary subject,
-        Short maxHoursPerDay
+        Short maxHoursPerDay,
+        int weeklyHours,
+        int classesCount
 ) {
     public record SubjectSummary(Long id, String code, String name) {
     }

@@ -1,6 +1,8 @@
 package com.smug.school.schoolclass.dto;
 
+import com.smug.school.enrollment.Enrollment;
 import com.smug.school.schoolclass.SchoolClass;
+import com.smug.school.student.Student;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -20,6 +22,18 @@ public class SchoolClassMapper {
                 new SchoolClassResponse.AcademicYearSummary(entity.getAcademicYear().getId(), entity.getAcademicYear().getLabel()),
                 roomSummary,
                 entity.getCapacity()
+        );
+    }
+
+    public ClassStudentResponse toClassStudentResponse(Enrollment enrollment) {
+        Student student = enrollment.getStudent();
+        return new ClassStudentResponse(
+                enrollment.getId(),
+                student.getId(),
+                student.getFirstName(),
+                student.getLastName(),
+                student.getBirthDate(),
+                student.getBirthPlace()
         );
     }
 }

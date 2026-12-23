@@ -2,9 +2,9 @@ package com.smug.school.schoolclass;
 
 import com.smug.school.common.PageResponse;
 import com.smug.school.schoolclass.dto.ClassStaffingItemResponse;
+import com.smug.school.schoolclass.dto.ClassStudentResponse;
 import com.smug.school.schoolclass.dto.SchoolClassRequest;
 import com.smug.school.schoolclass.dto.SchoolClassResponse;
-import com.smug.school.student.dto.StudentResponse;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -41,7 +41,7 @@ public class SchoolClassController {
     }
 
     @GetMapping("/{id}/students")
-    public List<StudentResponse> listActiveStudents(@PathVariable Long id) {
+    public List<ClassStudentResponse> listActiveStudents(@PathVariable Long id) {
         return service.getActiveStudents(id);
     }
 

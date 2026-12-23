@@ -27,9 +27,10 @@ public class TeacherController {
     @GetMapping
     public PageResponse<TeacherResponse> list(
             @RequestParam(required = false) Long subjectId,
+            @RequestParam(required = false) Long academicYearId,
             @PageableDefault(size = 20) Pageable pageable
     ) {
-        return service.findAll(subjectId, pageable);
+        return service.findAll(subjectId, academicYearId, pageable);
     }
 
     @GetMapping("/{id}")
