@@ -15,13 +15,12 @@ import com.smug.school.level.LevelService;
 import com.smug.school.room.Room;
 import com.smug.school.room.RoomService;
 import com.smug.school.schoolclass.dto.ClassStaffingItemResponse;
+import com.smug.school.schoolclass.dto.ClassStudentResponse;
 import com.smug.school.schoolclass.dto.SchoolClassMapper;
 import com.smug.school.schoolclass.dto.SchoolClassRequest;
 import com.smug.school.schoolclass.dto.SchoolClassResponse;
 import com.smug.school.stream.Stream;
 import com.smug.school.stream.StreamService;
-import com.smug.school.student.dto.StudentMapper;
-import com.smug.school.student.dto.StudentResponse;
 import com.smug.school.teacher.Teacher;
 import com.smug.school.teachingassignment.TeachingAssignment;
 import com.smug.school.teachingassignment.TeachingAssignmentRepository;
@@ -48,7 +47,6 @@ public class SchoolClassService {
     private final EnrollmentRepository enrollmentRepository;
     private final TeachingAssignmentRepository teachingAssignmentRepository;
     private final CurriculumRepository curriculumRepository;
-    private final StudentMapper studentMapper;
 
     public SchoolClassService(
             SchoolClassRepository repository,
@@ -59,8 +57,7 @@ public class SchoolClassService {
             RoomService roomService,
             EnrollmentRepository enrollmentRepository,
             TeachingAssignmentRepository teachingAssignmentRepository,
-            CurriculumRepository curriculumRepository,
-            StudentMapper studentMapper
+            CurriculumRepository curriculumRepository
     ) {
         this.repository = repository;
         this.mapper = mapper;
@@ -71,7 +68,6 @@ public class SchoolClassService {
         this.enrollmentRepository = enrollmentRepository;
         this.teachingAssignmentRepository = teachingAssignmentRepository;
         this.curriculumRepository = curriculumRepository;
-        this.studentMapper = studentMapper;
     }
 
     public PageResponse<SchoolClassResponse> findAll(Long academicYearId, Long levelId, Long streamId, Pageable pageable) {
@@ -112,13 +108,12 @@ public class SchoolClassService {
         return mapper.toResponse(repository.save(entity));
     }
 
-    public List<StudentResponse> getActiveStudents(Long id) {
+    public List<ClassStudentResponse> getActiveStudents(Long id) {
         getOrThrow(id);
         return enrollmentRepository
                 .findBySchoolClassIdAndStatusOrderByStudentLastNameAscStudentFirstNameAsc(id, EnrollmentStatus.ACTIVE)
                 .stream()
-                .map(Enrollment::getStudent)
-                .map(studentMapper::toResponse)
+                .map(mapper::toClassStudentResponse)
                 .toList();
     }
 
@@ -152,11 +147,14 @@ public class SchoolClassService {
                         );
                     }
                     return new ClassStaffingItemResponse(
+                            assignment != null ? assignment.getId() : null,
                             new ClassStaffingItemResponse.SubjectSummary(
                                     subject.getId(),
                                     subject.getCode(),
                                     subject.getName()
                             ),
+                            curriculum.getCoefficient(),
+                            curriculum.getWeeklyHours(),
                             teacherSummary
                     );
                 })

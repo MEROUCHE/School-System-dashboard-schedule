@@ -7,6 +7,14 @@ public record StudentResponse(
         String firstName,
         String lastName,
         LocalDate birthDate,
-        String birthPlace
+        String birthPlace,
+        ActiveClassSummary activeClass
 ) {
+    public record ActiveClassSummary(
+            Long id,
+            String name,
+            Long academicYearId,
+            String academicYearLabel
+    ) {
+    }
 }

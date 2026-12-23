@@ -1,5 +1,6 @@
 package com.smug.school.teacher;
 
+import com.smug.school.academicyear.AcademicYearService;
 import com.smug.school.common.BadRequestException;
 import com.smug.school.common.ConflictException;
 import com.smug.school.common.NotFoundException;
@@ -17,7 +18,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @Transactional(readOnly = true)
@@ -28,29 +32,41 @@ public class TeacherService {
     private final SubjectService subjectService;
     private final TeachingAssignmentRepository teachingAssignmentRepository;
     private final TeachingAssignmentMapper teachingAssignmentMapper;
+    private final AcademicYearService academicYearService;
 
     public TeacherService(
             TeacherRepository repository,
             TeacherMapper mapper,
             SubjectService subjectService,
             TeachingAssignmentRepository teachingAssignmentRepository,
-            TeachingAssignmentMapper teachingAssignmentMapper
+            TeachingAssignmentMapper teachingAssignmentMapper,
+            AcademicYearService academicYearService
     ) {
         this.repository = repository;
         this.mapper = mapper;
         this.subjectService = subjectService;
         this.teachingAssignmentRepository = teachingAssignmentRepository;
         this.teachingAssignmentMapper = teachingAssignmentMapper;
+        this.academicYearService = academicYearService;
     }
 
-    public PageResponse<TeacherResponse> findAll(Long subjectId, Pageable pageable) {
-        Page<TeacherResponse> page = repository.findByFilters(subjectId, pageable)
-                .map(mapper::toResponse);
-        return PageResponse.from(page);
+    public PageResponse<TeacherResponse> findAll(Long subjectId, Long academicYearId, Pageable pageable) {
+        Page<Teacher> page = repository.findByFilters(subjectId, pageable);
+        Long effectiveYearId = academicYearService.resolveEffectiveYearId(academicYearId);
+        Map<Long, TeacherLoad> loads = loadTeacherLoads(
+                page.getContent().stream().map(Teacher::getId).toList(),
+                effectiveYearId
+        );
+        return PageResponse.from(page.map(teacher -> {
+            TeacherLoad load = loads.getOrDefault(teacher.getId(), TeacherLoad.ZERO);
+            return mapper.toResponse(teacher, load.weeklyHours(), load.classesCount());
+        }));
     }
 
     public TeacherResponse findById(Long id) {
-        return mapper.toResponse(getOrThrow(id));
+        Teacher entity = getOrThrow(id);
+        TeacherLoad load = loadTeacherLoad(id, null);
+        return mapper.toResponse(entity, load.weeklyHours(), load.classesCount());
     }
 
     @Transactional
@@ -66,7 +82,7 @@ public class TeacherService {
         entity.setSubject(subject);
         entity.setMaxHoursPerDay(request.maxHoursPerDay());
 
-        return mapper.toResponse(repository.save(entity));
+        return mapper.toResponse(repository.save(entity), 0, 0);
     }
 
     @Transactional
@@ -90,7 +106,9 @@ public class TeacherService {
         entity.setSubject(newSubject);
         entity.setMaxHoursPerDay(request.maxHoursPerDay());
 
-        return mapper.toResponse(repository.save(entity));
+        Teacher saved = repository.save(entity);
+        TeacherLoad load = loadTeacherLoad(id, null);
+        return mapper.toResponse(saved, load.weeklyHours(), load.classesCount());
     }
 
     public List<TeachingAssignmentResponse> getAssignments(Long id) {
@@ -134,5 +152,33 @@ public class TeacherService {
         if (maxHoursPerDay != null && (maxHoursPerDay < 1 || maxHoursPerDay > 7)) {
             throw new BadRequestException("Max hours per day must be between 1 and 7");
         }
+    }
+
+    private TeacherLoad loadTeacherLoad(Long teacherId, Long academicYearId) {
+        Long effectiveYearId = academicYearService.resolveEffectiveYearId(academicYearId);
+        return loadTeacherLoads(List.of(teacherId), effectiveYearId)
+                .getOrDefault(teacherId, TeacherLoad.ZERO);
+    }
+
+    private Map<Long, TeacherLoad> loadTeacherLoads(Collection<Long> teacherIds, Long academicYearId) {
+        if (teacherIds.isEmpty() || academicYearId == null) {
+            return Map.of();
+        }
+        List<Object[]> rows = teachingAssignmentRepository.findTeacherLoadsByAcademicYear(
+                teacherIds,
+                academicYearId
+        );
+        Map<Long, TeacherLoad> result = new HashMap<>();
+        for (Object[] row : rows) {
+            Long teacherId = ((Number) row[0]).longValue();
+            int classesCount = ((Number) row[1]).intValue();
+            int weeklyHours = row[2] == null ? 0 : ((Number) row[2]).intValue();
+            result.put(teacherId, new TeacherLoad(weeklyHours, classesCount));
+        }
+        return result;
+    }
+
+    private record TeacherLoad(int weeklyHours, int classesCount) {
+        private static final TeacherLoad ZERO = new TeacherLoad(0, 0);
     }
 }

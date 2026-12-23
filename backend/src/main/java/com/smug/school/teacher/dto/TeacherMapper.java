@@ -7,6 +7,10 @@ import org.springframework.stereotype.Component;
 public class TeacherMapper {
 
     public TeacherResponse toResponse(Teacher entity) {
+        return toResponse(entity, 0, 0);
+    }
+
+    public TeacherResponse toResponse(Teacher entity, int weeklyHours, int classesCount) {
         return new TeacherResponse(
                 entity.getId(),
                 entity.getFirstName(),
@@ -17,7 +21,9 @@ public class TeacherMapper {
                         entity.getSubject().getCode(),
                         entity.getSubject().getName()
                 ),
-                entity.getMaxHoursPerDay()
+                entity.getMaxHoursPerDay(),
+                weeklyHours,
+                classesCount
         );
     }
 }

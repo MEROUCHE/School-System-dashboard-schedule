@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,6 +33,31 @@ public interface TeachingAssignmentRepository extends JpaRepository<TeachingAssi
 
     @EntityGraph(attributePaths = {"teacher", "schoolClass", "schoolClass.academicYear", "subject"})
     List<TeachingAssignment> findByTeacherIdOrderBySchoolClassAcademicYearStartDateDescSchoolClassNameAsc(Long teacherId);
+
+    @Query("""
+            SELECT ta.teacher.id,
+                   COUNT(DISTINCT ta.schoolClass.id),
+                   COALESCE(SUM(c.weeklyHours), 0)
+            FROM TeachingAssignment ta
+            LEFT JOIN Curriculum c
+                   ON c.level.id = ta.schoolClass.level.id
+                  AND c.stream.id = ta.schoolClass.stream.id
+                  AND c.subject.id = ta.subject.id
+            WHERE ta.teacher.id IN :teacherIds
+              AND ta.schoolClass.academicYear.id = :academicYearId
+            GROUP BY ta.teacher.id
+            """)
+    List<Object[]> findTeacherLoadsByAcademicYear(
+            @Param("teacherIds") Collection<Long> teacherIds,
+            @Param("academicYearId") Long academicYearId
+    );
+
+    @EntityGraph(attributePaths = {"schoolClass", "subject"})
+    @Query("""
+            SELECT ta FROM TeachingAssignment ta
+            WHERE ta.schoolClass.academicYear.id = :academicYearId
+            """)
+    List<TeachingAssignment> findByAcademicYearId(@Param("academicYearId") Long academicYearId);
 
     boolean existsBySchoolClassIdAndSubjectId(Long classId, Long subjectId);
 
