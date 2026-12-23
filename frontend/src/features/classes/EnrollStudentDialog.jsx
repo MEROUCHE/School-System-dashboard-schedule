@@ -24,7 +24,8 @@ export function EnrollStudentDialog({
   const [error, setError] = useState('')
   const [page, setPage] = useState(0)
   const debouncedSearch = useDebouncedValue(search)
-  const isFull = studentCount >= (schoolClass?.capacity || 0)
+  const capacity = schoolClass?.capacity ?? null
+  const isFull = capacity != null && studentCount >= capacity
   const { data, isPending, isError, refetch } = useStudentSearch({
     search: debouncedSearch,
     page,

@@ -63,7 +63,8 @@ export function ClassDetailPage() {
   const students = studentsQuery.data || []
   const staffing = staffingQuery.data || []
   const staffed = staffing.filter((row) => row.assignedTeacher).length
-  const capacity = schoolClass?.capacity || 0
+  const capacity = schoolClass?.capacity ?? null
+  const isFull = capacity != null && students.length >= capacity
 
   const notify = (message, tone = 'success') =>
     setToasts((t) => [...t, { id: Date.now() + Math.random(), tone, message }])
@@ -78,8 +79,8 @@ export function ClassDetailPage() {
       <Button
         variant="primary"
         onClick={() => setEnrollOpen(true)}
-        disabled={students.length >= capacity}
-        title={students.length >= capacity ? strings.classes.detail.classFull : undefined}
+        disabled={isFull}
+        title={isFull ? strings.classes.detail.classFull : undefined}
       >
         <UserPlus size={16} aria-hidden="true" />
         {strings.classes.detail.enrollStudent}
@@ -247,11 +248,7 @@ export function ClassDetailPage() {
                   title={strings.classes.detail.noStudents}
                   detail={strings.classes.detail.noStudentsHint}
                   action={
-                    <Button
-                      variant="primary"
-                      onClick={() => setEnrollOpen(true)}
-                      disabled={students.length >= capacity}
-                    >
+                    <Button variant="primary" onClick={() => setEnrollOpen(true)} disabled={isFull}>
                       {strings.classes.detail.enrollStudent}
                     </Button>
                   }
@@ -321,12 +318,16 @@ export function ClassDetailPage() {
         </Chip>
       </div>
       <div className="class-capacity">
-        <ProgressBar
-          value={students.length}
-          max={capacity}
-          label={strings.classes.detail.capacityOf(students.length, capacity)}
-          showValue={false}
-        />
+        {capacity == null ? (
+          <p>{strings.classes.detail.capacityOf(students.length, capacity)}</p>
+        ) : (
+          <ProgressBar
+            value={students.length}
+            max={capacity}
+            label={strings.classes.detail.capacityOf(students.length, capacity)}
+            showValue={false}
+          />
+        )}
       </div>
       <Tabs tabs={tabs} value={tab} onValueChange={setTab} />
 
@@ -460,7 +461,7 @@ function ClassOverview({ students, staffing, capacity }) {
           </div>
           <div>
             <dt>{strings.classes.detail.capacity}</dt>
-            <dd>{capacity}</dd>
+            <dd>{capacity == null ? strings.classes.detail.unlimited : capacity}</dd>
           </div>
           <div>
             <dt>{strings.classes.detail.staffing}</dt>
@@ -470,11 +471,15 @@ function ClassOverview({ students, staffing, capacity }) {
       </section>
       <section className="class-overview-card">
         <p className="caption detail-caption">{strings.classes.detail.capacity}</p>
-        <ProgressBar
-          value={students.length}
-          max={capacity}
-          label={strings.classes.detail.capacityOf(students.length, capacity)}
-        />
+        {capacity == null ? (
+          <p>{strings.classes.detail.capacityOf(students.length, capacity)}</p>
+        ) : (
+          <ProgressBar
+            value={students.length}
+            max={capacity}
+            label={strings.classes.detail.capacityOf(students.length, capacity)}
+          />
+        )}
       </section>
       <section className="class-overview-card">
         <p className="caption detail-caption">{strings.classes.detail.staffing}</p>

@@ -20,8 +20,8 @@ export function StreamsPage() {
         { key: 'name', label: strings.streams.columns.name },
       ]}
       fields={[
-        { name: 'code', label: strings.streams.fields.code, required: true, maxLength: 30 },
-        { name: 'name', label: strings.streams.fields.name, required: true, maxLength: 120 },
+        { name: 'code', label: strings.streams.fields.code, required: true, maxLength: 20 },
+        { name: 'name', label: strings.streams.fields.name, required: true, maxLength: 100 },
       ]}
       toPayload={(v) => ({ code: v.code.trim(), name: v.name.trim() })}
       extraInvalidate={[['classes'], ['curriculum']]}

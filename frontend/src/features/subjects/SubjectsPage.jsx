@@ -24,13 +24,13 @@ export function SubjectsPage() {
           name: 'code',
           label: strings.subjects.fields.code,
           required: true,
-          maxLength: 50,
+          maxLength: 20,
         },
         {
           name: 'name',
           label: strings.subjects.fields.name,
           required: true,
-          maxLength: 120,
+          maxLength: 100,
         },
       ]}
       toPayload={(v) => ({ code: v.code.trim(), name: v.name.trim() })}
