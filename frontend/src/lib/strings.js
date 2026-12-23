@@ -247,7 +247,11 @@ export const strings = {
       status: 'Status',
       noRoom: 'No room assigned',
       overviewSummary: 'Class details at a glance.',
-      capacityOf: (count, capacity) => `${count} of ${capacity} students`,
+      unlimited: 'Unlimited',
+      capacityOf: (count, capacity) =>
+        capacity == null
+          ? `${count} ${count === 1 ? 'student' : 'students'} · Unlimited capacity`
+          : `${count} of ${capacity} students`,
       studentsSummary: (count) =>
         `${count} ${count === 1 ? 'student is' : 'students are'} enrolled in this class.`,
       staffSummary: (staffed, total) => `${staffed} of ${total} subjects staffed`,

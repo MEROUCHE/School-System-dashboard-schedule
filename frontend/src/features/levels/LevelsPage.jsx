@@ -26,7 +26,7 @@ export function LevelsPage() {
           label: strings.levels.fields.orderNo,
           required: true,
           type: 'number',
-          min: 0,
+          min: 1,
           inputMode: 'numeric',
         },
       ]}
