@@ -1,34 +1,42 @@
 # P0-2 report - Timefold rules, validation and benchmarks
 
 Date: 2026-12-24
-Branch: `feature/p0-2-solver-rules` (based on P0-1 commit `ced0e3b`)
-Status: P0-2 experimental rules implemented and tested on branch
-`feature/p0-2-solver-rules` (not pushed); **P0-3 decision lock is not done**.
+Branch: `feature/p0-2-html-export` (P0-2 rules plus latest corrections and HTML report)
+Status: P0-2 experimental rules implemented and tested; **P0-3 decision lock is not done**.
 
-This is the P0-2 evidence report, not the P0 exit-gate report. The constraint
-model, soft measures, weights and reason heuristics below are **experimental
-prototype choices** for review in P0-3. They are not locked rules, recommended
-defaults or school rules. Nothing in `backend/`, `frontend/`, the database,
-`V1__init.sql` or compose files was changed.
+This is the P0-2 evidence report, not the P0 exit-gate report. The soft-rule
+formulas, weights and reason heuristics below remain **experimental prototype
+choices** for review in P0-3. The teacher weekly limit is now a hard rule
+(H-09, default 16, optional per-teacher overtime override), Sport is 2 periods
+per class per week without padding, and `docs/design.md` was updated to match
+the settled rules and a read-only audit of the main app's seed/curriculum data.
+Nothing in `backend/`, `frontend/`, the database, `V1__init.sql` or compose
+files was changed.
 
 ## 1. Scope delivered
 
-- Experimental Timefold implementation of hard rules H-01..H-08 and soft rules
-  S-01..S-05, with all five soft weights and the weekly warning limit read from
-  `SolverSettings`.
+- Experimental Timefold implementation of hard rules H-01..H-09 and soft rules
+  S-01..S-04, with four soft weights, the global hard weekly limit (default 16,
+  range 1-35) and per-teacher optional weekly override read from
+  `SolverSettings`/`Teacher`.
 - Independent post-solve hard-rule validation (`HardRuleValidator`) and
-  independent score/measure/warning evaluation (`ScoreEvaluator`), each
-  duplicating the rule logic without reading Timefold's score.
+  independent score/measure evaluation (`ScoreEvaluator`), each duplicating the
+  rule logic without reading Timefold's score.
+- `StaffingShortageAnalyzer`, which reports per subject the required periods,
+  effective teacher capacity, teachers over limit and shortfall periods when
+  staffing cannot satisfy H-09; console and HTML output include this check.
 - Deterministic partial-solution analysis (`UnplacedReasonAnalyzer`) using the
   six stable design categories.
-- Fictional datasets: 2-class baseline, 4-class and 20-class heavy-load
-  scenarios (30 periods per class, shared teachers, limited labs/computer rooms,
-  teacher unavailability), and a deliberately impossible daily-limit scenario.
-- Weight experiments, a single-solve benchmark harness that captures first
-  initialized / hard-valid / complete times and checkpoint scores up to 10
-  minutes, multi-seed 20-class results, and a Timefold 2.9.0 / Spring Boot 4.2.0
-  compatibility check.
-- 51 automated tests, all passing.
+- Fictional datasets: 2-class baseline (20 lessons, no SPORT), 4-class heavy
+  load (112 lessons, 28 per class, 11 teachers) and 20-class heavy load (560
+  lessons, 28 per class, 38 teachers), all with Sport 2h and no padding; plus a
+  deliberately impossible daily-limit scenario.
+- Weight-experiment and single-solve benchmark harness (first initialized /
+  hard-valid / complete times and checkpoint scores), multi-seed support, and a
+  Timefold 2.9.0 / Spring Boot 4.2.0 compatibility check.
+- Self-contained HTML report export with staffing check, teacher weekly load,
+  soft-measure details and class/teacher grids.
+- 66 automated tests, all passing.
 
 ## 2. Versions and toolchain
 
@@ -47,39 +55,51 @@ defaults or school rules. Nothing in `backend/`, `frontend/`, the database,
 
 1. **Atomic placement.** P0-1 had two separate planning variables (`timeSlot`,
    `room`). During P0-2 development that caused the solver to get stuck with
-   partially placed lessons (597/600 placed, `-3hard/-3medium`) because
-   construction/local search had to move both variables separately. The model
-   now has one planning variable, `Placement(TimeSlot, Room)`, whose value range
-   is every complete pair of enabled slot and room. `Lesson.getTimeSlot()` and
-   `getRoom()` are derived views; `isPlaced()` is true only when both are set.
-   `Placement` still permits null components so tests and the independent
-   validator can represent H-01 inconsistent states; the solver itself only
-   chooses complete placements or `null`.
+   partially placed lessons because construction/local search had to move both
+   variables separately. The model now has one planning variable,
+   `Placement(TimeSlot, Room)`, whose value range is every complete pair of
+   enabled slot and room. `Lesson.getTimeSlot()` and `getRoom()` are derived
+   views; `isPlaced()` is true only when both are set. `Placement` still permits
+   null components so tests and the independent validator can represent H-01
+   inconsistent states; the solver itself only chooses complete placements or
+   `null`.
 2. **Locks.** `Lesson.isLocked()` is a Timefold `@PlanningPin`. A locked lesson
    is pinned to its placement. P0-2 only tests pinning; readiness check TS-08
    (invalid locks block solving) belongs to P5.
 3. **Completeness score level.** Hard violations occupy `hard`; an unplaced or
    partially placed lesson costs `-1medium` so the solver maximises
-   completeness before soft preferences; weighted S-01..S-05 penalties occupy
-   `soft`. H-09 in the design is a publish gate, not a solver constraint.
+   completeness before soft preferences; weighted S-01..S-04 penalties occupy
+   `soft`. The teacher weekly limit is now hard H-09, not a soft warning. The
+   publish completeness gate is H-10 in `docs/design.md`, not a solver
+   constraint.
 4. **Settings as a problem fact.** `TimetableSolution.solverSettings` is exposed
    as a singleton problem-fact collection (`getSolverSettingsList()`) so soft
    constraints can `join(SolverSettings.class)` and read overridden weights.
-   `SolverSettings` gained `weeklyWarningWeight`; `dataset.json` and the loader
-   validate it as a positive value (fictional default 5).
-5. **`forEachIncludingUnassigned`.** Confirmed again in P0-2: Timefold 2.9.0's
-   plain `forEach(Lesson.class)` skips unplaced/partially placed lessons during
-   construction. H-01, H-05, H-06 and the medium completeness constraint use
-   `forEachIncludingUnassigned(Lesson.class)`.
+   `SolverSettings` holds four positive weights, `weeklyHoursLimit` (hard global
+   limit, default 16, range 1-35), the heavy threshold and solve time;
+   `effectiveWeeklyLimit(Teacher)` returns the teacher's `weeklyMaxHours`
+   override when set, otherwise the global limit. `weeklyWarningWeight` was
+   removed.
+5. **`forEachIncludingUnassigned`.** Confirmed in P0-2: Timefold 2.9.0's plain
+   `forEach(Lesson.class)` skips unplaced/partially placed lessons during
+   construction. H-01, H-05, H-06, H-09 and the medium completeness constraint
+   use `forEachIncludingUnassigned(Lesson.class)`.
 6. **Hard penalty units.** Every hard violation unit costs one hard unit in both
    `TimetableConstraintProvider` and `HardRuleValidator`: H-01/H-05/H-06/H-07 =
-   1 per violating lesson, clashes = `count - 1`, H-08 = `count - dailyMax`.
-   Duplicate unavailability rows cannot stack H-06 because the loader rejects
-   duplicate teacher/slot rows and Timefold rejects duplicate facts.
+   1 per violating lesson, clashes = `count - 1`, H-08 = `count - dailyMax`,
+   H-09 = `count - effectiveWeeklyLimit`. Duplicate unavailability rows cannot
+   stack H-06 because the loader rejects duplicate teacher/slot rows and
+   Timefold rejects duplicate facts.
+7. **Sport 2h and teacher capacity.** Fictional 4-class and 20-class scenarios
+   use 7 subjects including SPORT at 2 periods/class/week, giving 28 periods per
+   class (112 and 560 lessons) with no padding to 30. Enough fictional teachers
+   are added so every subject fits the 16-period hard weekly limit; when
+   staffing is reduced (e.g. `--weekly-limit 8`), the shortage analyzer reports
+   each subject and missing periods.
 
 ## 4. Rules as implemented (experimental)
 
-### Hard rules H-01..H-08
+### Hard rules H-01..H-09
 
 | ID | Timefold constraint | Independent validator | Penalty unit |
 |---|---|---|---|
@@ -91,8 +111,9 @@ defaults or school rules. Nothing in `backend/`, `frontend/`, the database,
 | H-06 | teacher unavailable at slot | set lookup of unavailability rows | 1 |
 | H-07 | room type mismatch or non-home room | same rule incl. class home room | 1 |
 | H-08 | teacher/day count > daily limit | same rule; null limit skipped | `count - dailyMax` |
+| H-09 | teacher/week count > effective weekly limit | same rule; per-teacher override else global; strictly above only | `count - effectiveWeeklyLimit` |
 
-### Soft rules S-01..S-05 (provisional measures)
+### Soft rules S-01..S-04 (provisional measures)
 
 | ID | Measure used in P0-2 | Weight (baseline fictional) |
 |---|---|---|
@@ -100,33 +121,37 @@ defaults or school rules. Nothing in `backend/`, `frontend/`, the database,
 | S-02 | same gap count per teacher per day | `teacherGapWeight = 6` |
 | S-03 | `(periodNo - 1)` for each placed lesson whose coefficient is strictly greater than threshold (threshold 2.5) | `heavySubjectWeight = 4` |
 | S-04 | `occurrenceCount - 1` for each class/subject/day with repeated occurrences | `subjectSpreadWeight = 3` |
-| S-05 | `(scheduledPeriods - limit)` when a teacher's placed periods are strictly above the weekly limit; also reported as warnings | `weeklyWarningWeight = 5` |
 
 Lunch break is not modelled; gaps count all empty periods between first and
-last lesson. Weekly warnings count **placed** periods only. These formulas,
-thresholds and weights are unresolved design questions (Q-01..Q-03, Q-21) and
-must be accepted or changed in P0-3.
+last lesson. H-09 counts **placed** periods per teacher across the week; the
+staffing shortage check compares required subject periods with effective
+teacher capacity on current assignments. Soft formulas, thresholds and weights
+remain unresolved design questions (Q-02, Q-03, Q-21) and must be accepted or
+changed in P0-3. The H-09 rule and default 16 are settled; only optional
+override approval metadata remains open under Q-01.
 
 ## 5. Test results
 
 Command: `mvn -f prototype/solver-p0/pom.xml test`
 
-Result: **BUILD SUCCESS - 51 tests run, 0 failures, 0 errors, 0 skipped**
-(~45 s, dominated by the 20 s 20-class integration test).
+Result: **BUILD SUCCESS - 66 tests run, 0 failures, 0 errors, 0 skipped**
+(~55 s, dominated by the 20 s 20-class integration test).
 
 | Test class | Tests | Coverage |
 |---|---|---|
-| `DatasetLoaderTest` | 16 | P0-1 loader cases plus `weeklyWarningWeight` positive validation/assertions |
-| `HardRuleValidatorTest` | 11 | H-01 partial placements both directions; H-02 class clash; H-03 teacher clash; H-04 room clash; H-05 disabled slot; H-06 unavailability; H-07 required room type and home room; H-08 daily excess and penalty scaling |
-| `ScoreEvaluatorTest` | 6 | Known-gap soft measures, strict heavy threshold (2.5 is not heavy), strict weekly limit (`>` only), multi-lesson H-02 clash + H-08 daily excess hard parity, weight override parity with Timefold |
+| `DatasetLoaderTest` | 20 | P0-1 loader cases, weekly hard-limit default/range/override and Sport fixture assumptions |
+| `HardRuleValidatorTest` | 13 | H-01 partial placements; H-02..H-07 clashes/slots/unavailability/room rules; H-08 daily excess; H-09 weekly excess, override and strict boundary |
+| `StaffingShortageAnalyzerTest` | 4 | Sufficient staffing, per-subject shortfall, overload counting and shortage messages |
+| `ScoreEvaluatorTest` | 6 | Known-gap soft measures, strict heavy threshold (2.5 is not heavy), hard H-02/H-08/H-09 parity, weight override parity with Timefold |
 | `UnplacedReasonAnalyzerTest` | 8 | `ROOM_TYPE_UNAVAILABLE` (none and all-occupied), `LOCKED_CONFLICT`, `DAILY_LIMIT`, `TEACHER_UNAVAILABLE`, `CLASS_SLOT_SHORTAGE`, `NO_COMMON_SLOT`, still-placeable fallback, determinism/sorting |
 | `SmokeSolveTest` | 3 | 2-class solve complete with real soft score, grids, version resolution |
 | `P02SolveIntegrationTest` | 7 | 2-class, 4-class and 20-class feasibility/structure/parity; impossible scenario across seeds 1 and 2; valid lock pinned; invalid lock kept and reported by independent validator; benchmark checkpoints monotonic and captured |
+| `HtmlReportExporterTest` | 5 | Summary totals, staffing/load sections, 20 class + 38 teacher grids, escaping and HTML file writing |
 
-Independent-vs-Timefold score parity is asserted throughout: on all solved
+Independent-vs-Timefold score parity is asserted throughout: on solved
 scenarios the independent `ScoreEvaluator` matched Timefold's score exactly
-(printed as `MATCH` by the CLI), and `HardRuleValidator` revalidated every
-final placement without reading the Timefold score.
+(printed as `MATCH` by the CLI), and `HardRuleValidator` revalidated every final
+placement H-01..H-09 without reading the Timefold score.
 
 ## 6. Scenario results
 
@@ -135,134 +160,79 @@ final placement without reading the Timefold score.
 Fictional setup: `T-MATH-1` teaches 8 MATH periods (4 in each of `C1`/`C2`),
 daily limit 1, 5 teaching days, so at most 5 MATH periods can be placed. Both
 tested seeds reach `0hard/-3medium/-4soft`, 17/20 placed, hard rules PASS, and
-all three unplaced lessons report `DAILY_LIMIT` with the same context
-(`teacher=T-MATH-1, enabledSlots=34, teacherUnavailableEnabledSlots=2,
-teacherDailyMax=1, teacherDaysAtDailyLimit=5, ...`) and no slot/room. Reasons
-are sorted by lesson id and identical across repeated analyses. The solver
-never trades an H-08 violation for placing a lesson. A 5 s CLI run produced:
+all three unplaced lessons report `DAILY_LIMIT` with the same context and no
+slot/room. Reasons are sorted by lesson id and identical across repeated
+analyses. The solver never trades an H-08 violation for placing a lesson. A 5 s
+CLI run produced:
 
 ```text
 Timefold score: 0hard/-3medium/-4soft
 Independent evaluator score: 0hard/-3medium/-4soft (MATCH)
-Measured wall time: 5204 ms
+Measured wall time: 5293 ms
 Placed (slot + room): 17 / 20; not fully placed: 3
-Independent hard rules H-01..H-08: PASS; complete: no
-Soft measures: classGaps=0, teacherGaps=0, heavyEarliness=1, subjectSpreadRepeats=0, teachersOverWeeklyLimit=0, weeklyWarningExcessPeriods=0
-Weighted soft penalties: classGaps=0, teacherGaps=0, heavySubject=4, subjectSpread=0, weeklyWarning=0, total=4
-Weekly-limit warnings: none
+Independent hard rules H-01..H-09: PASS; complete: no
+Soft measures: classGaps=0, teacherGaps=0, heavyEarliness=1, subjectSpreadRepeats=0
+Weighted soft penalties: classGaps=0, teacherGaps=0, heavySubject=4, subjectSpread=0, total=4
   UNPLACED C2-MATH-2 [DAILY_LIMIT] teacher=T-MATH-1, enabledSlots=34, teacherUnavailableEnabledSlots=2, teacherDailyMax=1, teacherDaysAtDailyLimit=5, homeRoom=HR2, lockedPlacedLessons=0, classPlacedLessons=7, teacherPlacedLessons=5
-  UNPLACED C2-MATH-3 [DAILY_LIMIT] teacher=T-MATH-1, enabledSlots=34, teacherUnavailableEnabledSlots=2, teacherDailyMax=1, teacherDaysAtDailyLimit=5, homeRoom=HR2, lockedPlacedLessons=0, classPlacedLessons=7, teacherPlacedLessons=5
-  UNPLACED C2-MATH-4 [DAILY_LIMIT] teacher=T-MATH-1, enabledSlots=34, teacherUnavailableEnabledSlots=2, teacherDailyMax=1, teacherDaysAtDailyLimit=5, homeRoom=HR2, lockedPlacedLessons=0, classPlacedLessons=7, teacherPlacedLessons=5
+  UNPLACED C2-MATH-3 [DAILY_LIMIT] ... (same context)
+  UNPLACED C2-MATH-4 [DAILY_LIMIT] ... (same context)
 ```
 
-### 6.2 4-class benchmark (120 lessons)
+### 6.2 4-class benchmark (112 lessons)
 
 Command (seed 1): `--scenario four-class --benchmark --seconds 5 --seed 1 --checkpoints 1,3,5 --no-grid`
 
-- First initialized solution: **18 ms**; first hard-valid (`hard=0`): **18 ms**;
-  first complete (`hard=0, medium=0`): **913 ms**.
-- Checkpoints: 1 s `0hard/0medium/-397soft` (observed 913 ms, 120 placed); 3 s
-  `0hard/0medium/-356soft` (observed 1756 ms); 5 s `0hard/0medium/-342soft`
-  (observed 4367 ms).
-- Final: 120/120 placed, independent hard rules PASS, evaluator MATCH.
-  Measures: classGaps 0, teacherGaps 3, heavyEarliness 48, subjectSpreadRepeats
-  24, teachersOverWeeklyLimit 3, weeklyWarningExcessPeriods 12; weighted
-  penalties 0 / 18 / 192 / 72 / 60 = 342. Warnings: `T-ANG-1`, `T-HIST-1`,
-  `T-SPORT-1` each 16 h vs limit 12 (excess 4) - fictional weekly limit 12.
+- Scenario: 4 classes x 28 periods (Sport 2h, no padding), 11 shared teachers
+  all within the 16-period hard weekly limit, staffing check sufficient.
+- First initialized solution: **25 ms**; first hard-valid (`hard=0`): **25 ms**;
+  first complete (`hard=0, medium=0`): **1,385 ms**.
+- Checkpoints: 1 s `0hard/-112medium/0soft` (observed 25 ms, 0 placed); 3 s
+  `0hard/0medium/-247soft` (observed 2,142 ms, 112 placed); 5 s
+  `0hard/0medium/-243soft` (observed 4,871 ms, 112 placed).
+- Final: 112/112 placed, independent hard rules H-01..H-09 PASS, evaluator
+  MATCH. Measures: classGaps 2, teacherGaps 2, heavyEarliness 40,
+  subjectSpreadRepeats 17; weighted penalties 20 / 12 / 160 / 51 = 243. No H-09
+  violation and no staffing shortage.
 - The 4-class scenario is feasible well inside the 120 s target (complete in
-  under 1 s on this machine).
+  under 1.5 s on this machine).
 
-### 6.3 Weight experiments (4-class, 20 s, seed 1)
+### 6.3 20-class 2-minute solve and HTML report (560 lessons)
 
-Command shape: `--scenario four-class --seconds 20 --seed 1 --weights c,t,h,s,w --no-grid`
-where weights are classGap, teacherGap, heavySubject, subjectSpread,
-weeklyWarning. All four runs placed 120/120, scored `0hard/0medium`, passed
-independent hard rules, and matched the independent evaluator exactly.
+Command (seed 1):
+`--scenario twenty-class --seconds 120 --seed 1 --no-grid --html prototype/solver-p0/reports/twenty-class-120s-seed-1.html`
 
-| Weights (c,t,h,s,w) | Score | classGaps | teacherGaps | heavyEarliness | spreadRepeats | weekly excess | Soft penalties (c/t/h/s/w) |
-|---|---|---|---|---|---|---|---|
-| 10,6,4,3,5 (baseline) | -310 | 0 | 5 | 40 | 20 | 12 | 0/30/160/60/60 |
-| 50,10,2,1,5 (class-gap heavy, heavy-subject light) | -281 | 0 | 8 | 58 | 25 | 12 | 0/80/116/25/60 |
-| 5,5,20,15,5 (spread/heavy heavy, gaps light) | -1005 | 6 | 9 | 39 | 6 | 12 | 30/45/780/90/60 |
-| 10,10,10,10,10 (equal weights) | -710 | 1 | 5 | 41 | 12 | 12 | 10/50/410/120/120 |
+- Scenario: 20 classes x 28 periods (Sport 2h, no padding), 7 subjects, 38
+  shared teachers staffed within the 16-period hard weekly limit, 3 labs, 3
+  computer rooms, 20 home rooms, 34 enabled slots.
+- Timefold score: `0hard/0medium/-1694soft`; independent evaluator:
+  `0hard/0medium/-1694soft` (MATCH); measured wall time 120,271 ms.
+- Placed: **560 / 560**; unplaced: 0; independent hard rules H-01..H-09 PASS;
+  staffing check sufficient for every subject; no teacher over the effective
+  weekly limit.
+- Soft measures: classGaps 5, teacherGaps 32, heavyEarliness 285,
+  subjectSpreadRepeats 104. Weighted penalties: classGap 50, teacherGap 192,
+  heavySubject 1,140, subjectSpread 312, total 1,694.
+- Exported HTML artifact: `reports/twenty-class-120s-seed-1.html` (self-contained,
+  58 grid tables = 20 classes + 38 teachers), containing run summary, soft
+  score summary, H-09 staffing check, teacher weekly load, S-01..S-04 details,
+  and class/teacher weekly grids.
 
-Observations (experimental, one seed and 20 s per profile):
+### 6.4 Superseded benchmark evidence
 
-- Changing weights changes the chosen timetable, not just the reported score:
-  the spread-heavy profile cut subject spread repeats from 20 to 6 and heavy
-  earliness from 40 to 39 while accepting 6 class gaps and higher weighted cost;
-  the equal-weight profile cut repeats to 12; the class-gap-heavy profile
-  reduced soft penalty total only because the heavy/spread weights were lower
-  (teacher gaps rose 5 -> 8, heavy earliness 40 -> 58).
-- Class gaps stayed at 0 in the baseline and class-gap-heavy profiles; weekly
-  warning excess stayed at 12 in every profile because it is a hard-limited
-  workload pattern (three shared teachers each carry 16 periods in 4 classes vs
-  the fictional limit 12), not a search artefact.
-- No profile is a recommended default. P0-3 must choose calibration priorities
-  and record the formulas behind these measures.
-
-### 6.4 20-class multi-seed benchmark (600 lessons, 10 minutes per seed)
-
-Command shape: `--scenario twenty-class --benchmark --seconds 600 --seed <n> --no-grid`
-(default checkpoints 30, 120, 600 s). Three seeds were run one after another
-with no concurrent builds or tests; each solve ran uninterrupted for its full
-budget while best-solution events were recorded.
-
-| Seed | First initialized | First hard-valid (`hard=0`) | First complete (`hard=0, medium=0`) | 30 s score | 120 s score | 600 s score | Final score | Best events |
-|---|---|---|---|---|---|---|---|---|
-| 1 | 26 ms | 26 ms | 12,988 ms | `0/0/-2699` | `0/0/-2628` | `0/0/-2349` | `0hard/0medium/-2349soft` | 108 |
-| 2 | 19 ms | 19 ms | 12,330 ms | `0/0/-2694` | `0/0/-2613` | `0/0/-2320` | `0hard/0medium/-2320soft` | 108 |
-| 3 | 31 ms | 31 ms | 23,402 ms | `0/0/-2711` | `0/0/-2608` | `0/0/-2322` | `0hard/0medium/-2322soft` | 110 |
-
-Checkpoint observation times and wall time (the checkpoint value is the latest
-best event at or before the target time):
-
-| Seed | 30 s observed at | 120 s observed at | 600 s observed at | Measured wall time |
-|---|---|---|---|---|
-| 1 | 23,451 ms (600 placed) | 119,605 ms (600 placed) | 596,439 ms (600 placed) | 600,301 ms |
-| 2 | 27,834 ms (600 placed) | 112,385 ms (600 placed) | 599,937 ms (600 placed) | 600,276 ms |
-| 3 | 29,423 ms (600 placed) | 119,445 ms (600 placed) | 585,878 ms (600 placed) | 600,385 ms |
-
-All three seeds ended with **600/600 placed**, independent hard rules
-H-01..H-08 **PASS**, and independent evaluator score **MATCH** with Timefold.
-Final soft measures and weighted penalties (class gaps / teacher gaps / heavy
-earliness / spread repeats / weekly warning excess; penalties c/t/h/s/w):
-
-| Seed | classGaps | teacherGaps | heavyEarliness | spreadRepeats | weekly excess | Penalties (c/t/h/s/w) | Total |
-|---|---|---|---|---|---|---|---|
-| 1 | 5 | 59 | 399 | 103 | 8 | 50/354/1,596/309/40 | 2,349 |
-| 2 | 2 | 52 | 412 | 100 | 8 | 20/312/1,648/300/40 | 2,320 |
-| 3 | 2 | 58 | 399 | 106 | 8 | 20/348/1,596/318/40 | 2,322 |
-
-Weekly warnings were identical for all seeds: `T-MATH-1=24h (limit 20, excess 4)`
-and `T-MATH-2=24h (limit 20, excess 4)`; those two teachers carry 4 classes x 6
-MATH periods = 24 periods under the fictional scenario, so 40 soft penalty
-(8 excess x weight 5) is structural.
-
-Observations:
-
-- **First feasible (complete) timetable:** 12.3 s (seed 2), 13.0 s (seed 1) and
-  23.4 s (seed 3). The first initialized solution appeared in 19-31 ms and was
-  already hard-valid (`hard=0`) but still had unplaced lessons (`medium < 0`);
-  the first *complete* solution is the meaningful "first feasible" time. All
-  three seeds are comfortably inside the 120 s target.
-- **Score trajectory:** 30 s `-2694` to `-2711`; 120 s `-2608` to `-2628`;
-  600 s `-2320` to `-2349`. Local search kept improving the complete,
-  hard-valid solution across all checkpoints; there is no seed that failed to
-  find a feasible timetable or ended with a hard or medium penalty.
-- **Diff between seeds after 10 minutes** is small (29 soft units, about 1.2%),
-  and the soft-measure mix is similar (2-5 class gaps, 52-59 teacher gaps,
-  399-412 heavy earliness, 100-106 spread repeats, 8 weekly excess).
-- **Diminishing returns:** 30 s -> 120 s gained 66-86 soft units; 120 s -> 600 s
-  gained 241-283 soft units. The 600 s runs are experimental evidence for the
-  requested 10-minute checkpoint; the production target remains 120 s unless
-  P0-3 changes it.
+Earlier P0-2 runs used 30 periods/class and 600 lessons (4-class 120 lessons,
+20-class 600 lessons with 30 teachers) and treated a weekly over-limit teacher
+as a soft warning (S-05). Those results (including the 10-minute multi-seed
+benchmark and 5-weight experiments) are **superseded** by the Sport=2,
+28-period scenarios and hard H-09; they are not comparable to Section 6.2/6.3
+and were not carried forward as evidence for the current rules. The benchmark
+harness still supports `--benchmark` up to 600 s and `--weights` with four
+weights for future P0-3 experiments.
 
 ## 7. Timefold 2.9.0 vs Spring Boot 4.2.0 / Java 21 compatibility
 
 Finding: **compatible at the build/dependency level**. The backend itself was
-not modified; P0-2 must stay inside `prototype/solver-p0/`. In addition to the
-POM inspection below, a throwaway project outside the repository under
+not modified; P0-2 stays inside `prototype/solver-p0/`. In addition to the POM
+inspection below, a throwaway project outside the repository under
 `%TEMP%\timefold-sb-compat` (Spring Boot parent 4.2.0, `java.version=21`,
 dependency `timefold-solver-spring-boot-starter:2.9.0`) resolved and compiled a
 class using `SolverConfig`, `SolverFactory` and `@SpringBootApplication`
@@ -306,12 +276,15 @@ Caveats for P5 integration (not blockers):
    P0-2 addition to prioritise completeness. Confirm that completeness should
    remain a medium score level rather than a separate objective.
 3. **Soft formulas are provisional** (Section 4): gap definition and
-   lunch-break handling (S-01/S-02), heavy earliness measure (S-03), spread
-   measure (S-04), and whether S-05 counts placed periods vs derived load (S-05)
-   are open in Q-01..Q-03, Q-21.
-4. **Fifth soft weight.** `weeklyWarningWeight` was added (baseline placeholder
-   5) so S-05 is weighted like the other soft rules. P0-3 must lock the
-   `solver_settings` shape (number/names of weights) for P2-7.
+   lunch-break handling (S-01/S-02), heavy earliness measure (S-03) and spread
+   measure (S-04) remain open in Q-02/Q-03/Q-21. There are four soft weights;
+   P0-3 must lock the `solver_settings` shape for P2.
+4. **Hard weekly limit and shortage reporting.** H-09 is enforced on placed
+   periods at solve/validate time; `StaffingShortageAnalyzer` checks current
+   assignments against effective limits and reports per-subject shortfalls.
+   P0-3 should confirm the diagnostic wording and whether an approval reason or
+   expiry for `max_hours_per_week` is needed (Q-01); V1 design currently uses a
+   plain nullable override.
 5. **Unplaced reason analyzer is a heuristic.** Counterfactual relaxation order
    (locks, daily limit, then single-factor unavailability/room/class, else
    `NO_COMMON_SLOT`) and the deterministic context string produce stable,
@@ -323,19 +296,23 @@ Caveats for P5 integration (not blockers):
    it through the independent validator (tested for H-06). P5 must implement
    TS-08 blocking readiness before solving.
 7. **120 s budget vs 10-minute benchmark.** Normal CLI solves cap at 120 s;
-   `--benchmark` allows up to 600 s to observe the requested 10-minute
-   checkpoint in one uninterrupted solve. P0-3 should confirm whether the 10
-   minute run is purely an experiment or changes the production 120 s target.
+   `--benchmark` allows up to 600 s. The current 2-minute 20-class run completes
+   well within budget; whether a 10-minute production option is needed remains
+   open.
 8. **Spring Boot starter integration** (Jackson order, autoconfiguration) needs
    a backend-side smoke check when P5 adds the dependency.
-9. **Weekly warning limit semantics.** The warning checks placed scheduled
-   periods against the global limit; the design's BR-E07/P3-8 derives load from
-   active assignments. P0-3 should align whether the solver warning uses placed
-   periods (current) and how it maps to the P2/P3 derived weekly hours.
+9. **Read-only main-app audit.** `V1__init.sql` seeds only levels, streams and
+   35 time slots (no subjects/curriculum/teachers/SPORT), and the backend has
+   no weekly-limit implementation. The only 20-hour assumption found is the
+   frontend hard-coded `WEEKLY_HOURS_LIMIT = 20` with `>=` in
+   `AssignTeacherDialog.jsx` and its strings. It must be replaced in P2-P5 by
+   the global hard limit (default 16) and per-teacher override; no DB/seed
+   edits were made and any future seed change needs explicit approval.
 
 ## 9. Next step
 
 **P0-3** - review and lock the constraint model, scoring hooks and decision log
 above; resolve domain-shaping open questions (thresholds and weights may remain
 configurable). No application, schema, DB, migration or compose changes were
-made by P0-2.
+made by P0-2; `docs/design.md` was updated for the settled H-09/D14 rules and
+the read-only audit findings.

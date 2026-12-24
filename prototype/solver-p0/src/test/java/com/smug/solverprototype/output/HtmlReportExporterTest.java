@@ -133,7 +133,7 @@ class HtmlReportExporterTest {
     }
 
     @Test
-    void twentyClassExportContainsGridsForAll20ClassesAnd30Teachers() {
+    void twentyClassExportContainsGridsForAll20ClassesAnd38Teachers() {
         TimetableSolution solution = FictionalDatasets.twentyClass();
         ScoreEvaluator.ScoreReport report = ScoreEvaluator.evaluate(solution);
         HtmlReportExporter.RunInfo run = new HtmlReportExporter.RunInfo(
@@ -142,7 +142,7 @@ class HtmlReportExporterTest {
         String html = HtmlReportExporter.render(solution, report, run);
 
         assertEquals(20, solution.getClasses().size());
-        assertEquals(30, solution.getTeachers().size());
+        assertEquals(38, solution.getTeachers().size());
         for (SchoolClass schoolClass : solution.getClasses()) {
             assertTrue(html.contains("id=\"class-" + schoolClass.id() + "\""),
                     "Missing class grid for " + schoolClass.id());
@@ -151,8 +151,35 @@ class HtmlReportExporterTest {
             assertTrue(html.contains("id=\"teacher-" + teacher.id() + "\""),
                     "Missing teacher grid for " + teacher.id());
         }
-        assertEquals(20 + 30, count(html, "<table class=\"grid\">"));
+        assertEquals(20 + 38, count(html, "<table class=\"grid\">"));
         assertTrue(html.contains("Unplaced:"));
+        assertTrue(html.contains("id=\"staffing\""));
+        assertTrue(html.contains("id=\"weekly-load\""));
+        assertTrue(html.contains("All subjects have enough teacher capacity within the weekly hard limit."));
+        assertTrue(html.contains("Weekly teaching limit (hard, global)"));
+        assertTrue(html.contains("Teacher weekly limit overrides (approved overtime)"));
+        assertFalse(html.contains("H-09 VIOLATION"));
+        assertTrue(html.contains("Weekly teaching limit (hard, global)</th><td>16</td>"));
+    }
+
+    @Test
+    void renderReportsShortSubjectsAndMissingPeriodsForInsufficientStaffing() {
+        TimetableSolution solution = TestFixtures.datasetWith(
+                "\"weeklyHoursLimit\": 16", "\"weeklyHoursLimit\": 2");
+        ScoreEvaluator.ScoreReport report = ScoreEvaluator.evaluate(solution);
+        solution.setScore(report.totalScore());
+
+        String html = HtmlReportExporter.render(solution, report, RUN);
+
+        String staffingSection = between(html, "id=\"staffing\"", "id=\"weekly-load\"");
+        assertTrue(staffingSection.contains("MATH"));
+        assertTrue(staffingSection.contains(">6</span></td>"),
+                "MATH is 8 required periods with 2-period capacity for T1: short by 6");
+        assertTrue(staffingSection.contains(">2</span></td>"));
+        assertTrue(staffingSection.contains("PHY"));
+        assertTrue(staffingSection.contains("TECH"));
+        assertTrue(staffingSection.contains("ANG"));
+        assertFalse(staffingSection.contains("All subjects have enough teacher capacity"));
     }
 
     @Test

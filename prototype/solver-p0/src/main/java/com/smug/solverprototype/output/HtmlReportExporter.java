@@ -7,6 +7,7 @@ import com.smug.solverprototype.domain.Teacher;
 import com.smug.solverprototype.domain.TimeSlot;
 import com.smug.solverprototype.domain.TimetableSolution;
 import com.smug.solverprototype.scoring.ScoreEvaluator;
+import com.smug.solverprototype.validation.StaffingShortageAnalyzer;
 import com.smug.solverprototype.validation.UnplacedReasonAnalyzer;
 
 import java.io.IOException;
@@ -79,6 +80,8 @@ public final class HtmlReportExporter {
         List<ScoreEvaluator.ResourceGapDetail> teacherGaps = ScoreEvaluator.teacherGapDetails(solution);
         List<ScoreEvaluator.RepeatedSubjectOccurrence> repeated = ScoreEvaluator.repeatedSubjectsInDay(solution);
         List<ScoreEvaluator.LateHeavyLesson> lateHeavy = ScoreEvaluator.lateHeavyLessons(solution);
+        List<ScoreEvaluator.TeacherWeeklyLoad> weeklyLoads = ScoreEvaluator.teacherWeeklyLoads(solution);
+        List<StaffingShortageAnalyzer.SubjectShortage> shortages = StaffingShortageAnalyzer.analyze(solution);
         List<UnplacedReasonAnalyzer.UnplacedLessonReason> unplacedReasons =
                 UnplacedReasonAnalyzer.analyze(solution);
 
@@ -88,8 +91,8 @@ public final class HtmlReportExporter {
                 .collect(Collectors.toMap(ScoreEvaluator.ResourceGapDetail::resourceId, detail -> detail));
         Map<String, ScoreEvaluator.ResourceGapDetail> teacherGapById = teacherGaps.stream()
                 .collect(Collectors.toMap(ScoreEvaluator.ResourceGapDetail::resourceId, detail -> detail));
-        Map<String, ScoreEvaluator.TeacherLoadWarning> warningByTeacher = report.warnings().stream()
-                .collect(Collectors.toMap(ScoreEvaluator.TeacherLoadWarning::teacherId, warning -> warning));
+        Map<String, ScoreEvaluator.TeacherWeeklyLoad> weeklyLoadByTeacher = weeklyLoads.stream()
+                .collect(Collectors.toMap(ScoreEvaluator.TeacherWeeklyLoad::teacherId, load -> load));
 
         StringBuilder sb = new StringBuilder(262_144);
         appendDocumentStart(sb, solution);
@@ -97,7 +100,8 @@ public final class HtmlReportExporter {
         appendNavigation(sb);
         appendRunSummary(sb, solution, report, run);
         appendScoreSummary(sb, report, repeated.size(), lateHeavy.size());
-        appendWarnings(sb, report);
+        appendStaffing(sb, shortages);
+        appendWeeklyLoad(sb, weeklyLoads);
         appendUnplacedReasons(sb, unplacedReasons);
         appendIndex(sb, solution);
         appendClassGaps(sb, classGaps, report);
@@ -113,7 +117,7 @@ public final class HtmlReportExporter {
                 teacherGapCells,
                 classGapById,
                 teacherGapById,
-                warningByTeacher
+                weeklyLoadByTeacher
         );
         sb.append("</body>\n</html>\n");
         return sb.toString();
@@ -157,7 +161,7 @@ public final class HtmlReportExporter {
                 .append("<div class=\"cards\">\n");
         appendCard(sb, "Timefold score", timefoldScore, "mono");
         appendCard(sb, "Independent evaluator", evaluatorScore + (match ? " (MATCH)" : " (MISMATCH)"), "mono");
-        appendCard(sb, "Hard rules H-01..H-08", report.hardValid() ? "PASS" : "FAIL",
+        appendCard(sb, "Hard rules H-01..H-09", report.hardValid() ? "PASS" : "FAIL",
                 report.hardValid() ? "ok" : "bad");
         appendCard(sb, "Placed lessons", report.placedLessons() + " / " + report.totalLessons(), "mono");
         appendCard(sb, "Complete", report.complete() ? "yes" : "no", report.complete() ? "ok" : "bad");
@@ -182,6 +186,8 @@ public final class HtmlReportExporter {
         sb.append("<nav class=\"toc\" aria-label=\"Report sections\">\n")
                 .append("<a href=\"#summary\">Run summary</a>\n")
                 .append("<a href=\"#score\">Soft score summary</a>\n")
+                .append("<a href=\"#staffing\">Staffing check</a>\n")
+                .append("<a href=\"#weekly-load\">Teacher weekly load</a>\n")
                 .append("<a href=\"#class-gaps\">Class gaps</a>\n")
                 .append("<a href=\"#teacher-gaps\">Teacher gaps</a>\n")
                 .append("<a href=\"#repeated-subjects\">Repeated subjects in a day</a>\n")
@@ -224,11 +230,20 @@ public final class HtmlReportExporter {
         appendKeyValue(sb, "Timefold score", timefoldScore);
         appendKeyValue(sb, "Independent evaluator score", report.totalScore()
                 + (match ? " (MATCH)" : " (MISMATCH)"));
-        appendKeyValue(sb, "Weights (classGap / teacherGap / heavySubject / subjectSpread / weeklyWarning)",
+        appendKeyValue(sb, "Weights (classGap / teacherGap / heavySubject / subjectSpread)",
                 settings.classGapWeight() + " / " + settings.teacherGapWeight() + " / "
-                        + settings.heavySubjectWeight() + " / " + settings.subjectSpreadWeight()
-                        + " / " + settings.weeklyWarningWeight());
-        appendKeyValue(sb, "Weekly warning limit", Integer.toString(settings.weeklyHoursWarningLimit()));
+                        + settings.heavySubjectWeight() + " / " + settings.subjectSpreadWeight());
+        appendKeyValue(sb, "Weekly teaching limit (hard, global)",
+                Integer.toString(settings.weeklyHoursLimit()));
+        String overrides = solution.getTeachers().stream()
+                .filter(teacher -> teacher.weeklyMaxHours() != null)
+                .sorted(Comparator.comparing(Teacher::id))
+                .map(teacher -> teacher.id() + "=" + teacher.weeklyMaxHours())
+                .collect(Collectors.joining(", "));
+        appendKeyValue(sb, "Teacher weekly limit overrides (approved overtime)",
+                overrides.isEmpty() ? "none" : overrides);
+        appendKeyValue(sb, "Effective weekly limit rule",
+                "per-teacher override when set, otherwise the global hard limit; placed periods above it violate H-09");
         appendKeyValue(sb, "Heavy subject coefficient threshold (strictly greater than)",
                 settings.heavySubjectCoefficientThreshold().toPlainString());
         sb.append("</tbody></table>\n");
@@ -285,39 +300,77 @@ public final class HtmlReportExporter {
                 .append(measures.subjectSpreadRepeats()).append(" repeated occurrences across ")
                 .append(repeatedGroups).append(" class/subject/day groups</td><td class=\"num\">")
                 .append(penalties.subjectSpreadPenalty()).append("</td></tr>\n")
-                .append("<tr><td>S-05 Weekly limit warning</td><td>")
-                .append(measures.weeklyWarningExcessPeriods()).append(" excess periods across ")
-                .append(measures.teachersOverWeeklyLimit()).append(" teachers</td><td class=\"num\">")
-                .append(penalties.weeklyWarningPenalty()).append("</td></tr>\n")
                 .append("<tr class=\"total\"><td>Total soft penalty</td><td></td><td class=\"num\">")
                 .append(penalties.totalSoftPenalty()).append("</td></tr>\n")
                 .append("</tbody></table></div>\n")
                 .append("<p class=\"hint\">Soft score: <span class=\"mono\">")
                 .append(escape(report.totalScore().toString()))
-                .append("</span>. Weights are listed in the run summary.</p>\n")
+                .append("</span>. Weights are listed in the run summary. The weekly teaching limit is a hard rule ")
+                .append("(H-09), not a soft penalty.</p>\n")
                 .append("</section>\n");
     }
 
-    private static void appendWarnings(StringBuilder sb, ScoreEvaluator.ScoreReport report) {
-        sb.append("<section id=\"warnings\" class=\"panel\">\n")
-                .append("<h2>Weekly-limit warnings (S-05)</h2>\n");
-        if (report.warnings().isEmpty()) {
-            sb.append("<p>None.</p>\n");
+    private static void appendStaffing(
+            StringBuilder sb,
+            List<StaffingShortageAnalyzer.SubjectShortage> shortages
+    ) {
+        sb.append("<section id=\"staffing\" class=\"panel\">\n")
+                .append("<h2>Staffing check (H-09 weekly limit)</h2>\n")
+                .append("<p class=\"section-summary\">Each teacher's assigned weekly periods must fit within the ")
+                .append("effective hard weekly limit (per-teacher approved overtime override, otherwise the global ")
+                .append("limit). A subject is short when its current teacher assignments exceed that limit; the ")
+                .append("shortage is the number of periods that cannot be placed without violating H-09.</p>\n");
+        if (shortages.isEmpty()) {
+            sb.append("<p>All subjects have enough teacher capacity within the weekly hard limit.</p>\n");
         } else {
             sb.append("<div class=\"table-scroll\"><table><thead><tr>")
-                    .append("<th>Teacher</th><th>Name</th><th>Scheduled periods</th><th>Limit</th><th>Excess</th>")
+                    .append("<th>Subject</th><th>Name</th><th>Required periods</th>")
+                    .append("<th>Teacher capacity</th><th>Teachers over limit</th><th>Shortage periods</th>")
                     .append("</tr></thead><tbody>\n");
-            for (ScoreEvaluator.TeacherLoadWarning warning : report.warnings()) {
-                sb.append("<tr><td>").append(escape(warning.teacherId()))
-                        .append("</td><td>").append(escape(warning.teacherName()))
-                        .append("</td><td class=\"num\">").append(warning.scheduledPeriods())
-                        .append("</td><td class=\"num\">").append(warning.limit())
-                        .append("</td><td class=\"num\">").append(warning.excess())
-                        .append("</td></tr>\n");
+            for (StaffingShortageAnalyzer.SubjectShortage shortage : shortages) {
+                sb.append("<tr><td>").append(escape(shortage.subjectCode()))
+                        .append("</td><td>").append(escape(shortage.subjectName()))
+                        .append("</td><td class=\"num\">").append(shortage.requiredPeriods())
+                        .append("</td><td class=\"num\">").append(shortage.teacherCapacityPeriods())
+                        .append("</td><td class=\"num\">").append(shortage.teachersOverLimit())
+                        .append("</td><td class=\"num\"><span class=\"badge warn\">")
+                        .append(shortage.shortagePeriods()).append("</span></td></tr>\n");
             }
             sb.append("</tbody></table></div>\n");
         }
         sb.append("</section>\n");
+    }
+
+    private static void appendWeeklyLoad(
+            StringBuilder sb,
+            List<ScoreEvaluator.TeacherWeeklyLoad> loads
+    ) {
+        sb.append("<section id=\"weekly-load\" class=\"panel\">\n")
+                .append("<h2>Teacher weekly load (H-09)</h2>\n")
+                .append("<p class=\"section-summary\">Placed periods across all classes compared with each ")
+                .append("teacher's effective hard weekly limit. A teacher strictly above the limit violates H-09.</p>\n")
+                .append("<div class=\"table-scroll\"><table><thead><tr>")
+                .append("<th>Teacher</th><th>Name</th><th>Subject</th><th>Placed periods</th>")
+                .append("<th>Effective weekly limit</th><th>Limit source</th><th>Status</th>")
+                .append("</tr></thead><tbody>\n");
+        for (ScoreEvaluator.TeacherWeeklyLoad load : loads) {
+            sb.append("<tr").append(load.violation() ? "" : " class=\"zero\"").append("><td>")
+                    .append(escape(load.teacherId()))
+                    .append("</td><td>").append(escape(load.teacherName()))
+                    .append("</td><td>").append(escape(load.subjectCode()))
+                    .append("</td><td class=\"num\">").append(load.placedPeriods())
+                    .append("</td><td class=\"num\">").append(load.effectiveLimit())
+                    .append("</td><td>").append(load.override() ? "Teacher override" : "Global")
+                    .append("</td><td>");
+            if (load.violation()) {
+                sb.append("<span class=\"badge warn\">H-09 VIOLATION: excess ")
+                        .append(load.excess()).append("</span>");
+            } else {
+                sb.append("OK");
+            }
+            sb.append("</td></tr>\n");
+        }
+        sb.append("</tbody></table></div>\n</section>\n");
     }
 
     private static void appendUnplacedReasons(
@@ -568,7 +621,7 @@ public final class HtmlReportExporter {
             Map<String, Set<String>> teacherGapCells,
             Map<String, ScoreEvaluator.ResourceGapDetail> classGapById,
             Map<String, ScoreEvaluator.ResourceGapDetail> teacherGapById,
-            Map<String, ScoreEvaluator.TeacherLoadWarning> warningByTeacher
+            Map<String, ScoreEvaluator.TeacherWeeklyLoad> weeklyLoadByTeacher
     ) {
         sb.append("<section id=\"class-grids\">\n")
                 .append("<h2>Class weekly grids</h2>\n")
@@ -632,20 +685,25 @@ public final class HtmlReportExporter {
             ScoreEvaluator.ResourceGapDetail gapDetail = teacherGapById.get(teacher.id());
             long gapCount = gapDetail == null ? 0 : gapDetail.gapCount();
             long gapPenalty = gapDetail == null ? 0 : gapDetail.weightedPenalty();
-            ScoreEvaluator.TeacherLoadWarning warning = warningByTeacher.get(teacher.id());
-            String warningBadge = warning == null ? ""
-                    : " <span class=\"badge warn\">Weekly limit warning: " + warning.scheduledPeriods()
-                    + "h vs " + warning.limit() + " (excess " + warning.excess() + ")</span>";
+            ScoreEvaluator.TeacherWeeklyLoad load = weeklyLoadByTeacher.get(teacher.id());
+            int weeklyLimit = load == null ? 0 : load.effectiveLimit();
+            String limitSource = teacher.weeklyMaxHours() == null ? "global" : "teacher override";
+            String violationBadge = load != null && load.violation()
+                    ? " <span class=\"badge warn\">H-09 violation: " + load.placedPeriods()
+                    + " vs " + load.effectiveLimit() + " (excess " + load.excess() + ")</span>"
+                    : "";
             sb.append("<article class=\"grid-card\" id=\"teacher-").append(escape(teacher.id())).append("\">\n")
                     .append("<h3>Teacher ").append(escape(teacher.id())).append(" &mdash; ")
                     .append(escape(teacher.name())).append("</h3>\n")
                     .append("<p class=\"meta\"><strong>Subject:</strong> ").append(escape(teacher.subjectCode()))
                     .append(" &middot; <strong>Daily max:</strong> ")
                     .append(teacher.dailyMaxHours() == null ? "none" : teacher.dailyMaxHours())
+                    .append(" &middot; <strong>Weekly limit:</strong> ").append(weeklyLimit)
+                    .append(" (").append(limitSource).append(")")
                     .append(" &middot; <strong>Placed periods:</strong> ").append(placedCount)
                     .append(" &middot; <strong>Teacher gaps:</strong> ").append(gapCount)
                     .append(" (weighted penalty ").append(gapPenalty).append(")")
-                    .append(warningBadge).append("</p>\n");
+                    .append(violationBadge).append("</p>\n");
             appendGridTable(sb, layout, byCell, teacherGapCells.getOrDefault(teacher.id(), Set.of()), true);
             sb.append("</article>\n");
         }

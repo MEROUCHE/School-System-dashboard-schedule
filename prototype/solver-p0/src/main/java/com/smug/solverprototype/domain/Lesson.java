@@ -132,7 +132,7 @@ public class Lesson {
 
     /**
      * Places and locks the lesson. Used for pre-placed locked lessons in the
-     * prototype fixtures; invalid locked placements are reported by H-01..H-08.
+     * prototype fixtures; invalid locked placements are reported by H-01..H-09.
      */
     public void lockAt(TimeSlot timeSlot, Room room) {
         if (timeSlot == null || room == null) {

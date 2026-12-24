@@ -35,27 +35,31 @@ import java.util.TreeMap;
  *       greater than the threshold), penalty is periodNo - 1 (P1 = 0 .. P7 = 6).</li>
  *   <li>S-04 spread subject hours: per class-subject-day, penalty is
  *       occurrenceCount - 1 (repeated same-day occurrences).</li>
- *   <li>S-05 weekly limit warning: per teacher, penalty is
- *       (weeklyPeriods - warningLimit) * weeklyWarningWeight when strictly above
- *       the limit.</li>
  * </ul>
  *
- * <p>Medium score is -1 per lesson that is not fully placed. The evaluator is
- * intentionally independent of Timefold's score calculation; tests compare its
- * total with the solver's score.
+ * <p>The teacher weekly teaching limit is a hard rule (H-09), validated by
+ * {@code HardRuleValidator}, not a soft measure. Medium score is -1 per lesson
+ * that is not fully placed. The evaluator is intentionally independent of
+ * Timefold's score calculation; tests compare its total with the solver's score.
  */
 public final class ScoreEvaluator {
 
     private ScoreEvaluator() {
     }
 
-    public record TeacherLoadWarning(
+    /** Hard-rule H-09 load check for one teacher, using their effective weekly limit. */
+    public record TeacherWeeklyLoad(
             String teacherId,
             String teacherName,
-            int scheduledPeriods,
-            int limit,
+            String subjectCode,
+            int placedPeriods,
+            int effectiveLimit,
+            boolean override,
             int excess
     ) {
+        public boolean violation() {
+            return excess > 0;
+        }
     }
 
     /** One day's empty periods strictly between the first and last placed lesson. */
@@ -128,9 +132,7 @@ public final class ScoreEvaluator {
             long classGaps,
             long teacherGaps,
             long heavyEarliness,
-            long subjectSpreadRepeats,
-            int teachersOverWeeklyLimit,
-            int weeklyWarningExcessPeriods
+            long subjectSpreadRepeats
     ) {
     }
 
@@ -139,7 +141,6 @@ public final class ScoreEvaluator {
             long teacherGapPenalty,
             long heavySubjectPenalty,
             long subjectSpreadPenalty,
-            long weeklyWarningPenalty,
             long totalSoftPenalty
     ) {
     }
@@ -149,7 +150,6 @@ public final class ScoreEvaluator {
             HardRuleValidator.ValidationResult validation,
             SoftMeasures measures,
             ScoreBreakdown penalties,
-            List<TeacherLoadWarning> warnings,
             int totalLessons,
             int placedLessons,
             int unplacedLessons,
@@ -171,50 +171,22 @@ public final class ScoreEvaluator {
         long heavyEarliness = heavyEarliness(placed, settings);
         long subjectSpreadRepeats = subjectSpreadRepeats(placed);
 
-        Map<String, Integer> weeklyLoad = new TreeMap<>();
-        Map<String, Teacher> teachersById = new LinkedHashMap<>();
-        for (Lesson lesson : placed) {
-            weeklyLoad.merge(lesson.getTeacher().id(), 1, Integer::sum);
-            teachersById.put(lesson.getTeacher().id(), lesson.getTeacher());
-        }
-        List<TeacherLoadWarning> warnings = new ArrayList<>();
-        int weeklyWarningExcess = 0;
-        for (Map.Entry<String, Integer> entry : weeklyLoad.entrySet()) {
-            int count = entry.getValue();
-            if (count > settings.weeklyHoursWarningLimit()) {
-                Teacher teacher = teachersById.get(entry.getKey());
-                int excess = count - settings.weeklyHoursWarningLimit();
-                warnings.add(new TeacherLoadWarning(
-                        teacher.id(),
-                        teacher.name(),
-                        count,
-                        settings.weeklyHoursWarningLimit(),
-                        excess
-                ));
-                weeklyWarningExcess += excess;
-            }
-        }
-        warnings.sort(Comparator.comparing(TeacherLoadWarning::teacherId));
-
         SoftMeasures measures = new SoftMeasures(
                 classGaps,
                 teacherGaps,
                 heavyEarliness,
-                subjectSpreadRepeats,
-                warnings.size(),
-                weeklyWarningExcess
+                subjectSpreadRepeats
         );
+        long classGapPenalty = classGaps * settings.classGapWeight();
+        long teacherGapPenalty = teacherGaps * settings.teacherGapWeight();
+        long heavySubjectPenalty = heavyEarliness * settings.heavySubjectWeight();
+        long subjectSpreadPenalty = subjectSpreadRepeats * settings.subjectSpreadWeight();
         ScoreBreakdown penalties = new ScoreBreakdown(
-                classGaps * settings.classGapWeight(),
-                teacherGaps * settings.teacherGapWeight(),
-                heavyEarliness * settings.heavySubjectWeight(),
-                subjectSpreadRepeats * settings.subjectSpreadWeight(),
-                weeklyWarningExcess * settings.weeklyWarningWeight(),
-                classGaps * settings.classGapWeight()
-                        + teacherGaps * settings.teacherGapWeight()
-                        + heavyEarliness * settings.heavySubjectWeight()
-                        + subjectSpreadRepeats * settings.subjectSpreadWeight()
-                        + weeklyWarningExcess * settings.weeklyWarningWeight()
+                classGapPenalty,
+                teacherGapPenalty,
+                heavySubjectPenalty,
+                subjectSpreadPenalty,
+                classGapPenalty + teacherGapPenalty + heavySubjectPenalty + subjectSpreadPenalty
         );
 
         long unplaced = solution.getLessons().stream()
@@ -230,13 +202,45 @@ public final class ScoreEvaluator {
                 validation,
                 measures,
                 penalties,
-                List.copyOf(warnings),
                 solution.getLessons().size(),
                 placed.size(),
                 (int) unplaced,
                 unplaced == 0,
                 validation.hardValid()
         );
+    }
+
+    /**
+     * H-09 detail for every teacher: placed periods vs effective weekly limit
+     * (per-teacher override or global setting). On a hard-valid timetable every
+     * entry has {@code violation() == false}.
+     */
+    public static List<TeacherWeeklyLoad> teacherWeeklyLoads(TimetableSolution solution) {
+        SolverSettings settings = solution.getSolverSettings();
+        Map<String, Integer> placedByTeacher = new HashMap<>();
+        for (Lesson lesson : solution.getLessons()) {
+            if (lesson.isPlaced()) {
+                placedByTeacher.merge(lesson.getTeacher().id(), 1, Integer::sum);
+            }
+        }
+        List<TeacherWeeklyLoad> result = new ArrayList<>();
+        List<Teacher> teachers = solution.getTeachers().stream()
+                .sorted(Comparator.comparing(Teacher::id))
+                .toList();
+        for (Teacher teacher : teachers) {
+            int placed = placedByTeacher.getOrDefault(teacher.id(), 0);
+            int limit = settings.effectiveWeeklyLimit(teacher);
+            result.add(new TeacherWeeklyLoad(
+                    teacher.id(),
+                    teacher.name(),
+                    teacher.subjectCode(),
+                    placed,
+                    limit,
+                    teacher.weeklyMaxHours() != null,
+                    Math.max(0, placed - limit)
+            ));
+        }
+        return List.copyOf(result);
     }
 
     /**

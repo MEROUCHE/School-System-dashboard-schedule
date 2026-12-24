@@ -6,10 +6,13 @@ in the main application depends on this module, and the prototype does not
 touch the database or `V1__init.sql`.
 
 > **Scope: P0-2 only.** The module implements experimental Section 7.3 hard
-> rules H-01..H-08 and soft rules S-01..S-05, an independent post-solve hard-rule
+> rules H-01..H-09 and soft rules S-01..S-04, an independent post-solve hard-rule
 > validator and score evaluator, deterministic partial-solution reasons, weight
-> experiments, and single-solve benchmarks. Weights, thresholds, hours and
-> limits are fictional experiment placeholders; they are **not** school rules.
+> experiments, and single-solve benchmarks. The teacher weekly limit is a hard
+> rule: default 16 periods, configurable globally, with an optional per-teacher
+> overtime override. Fictional scenarios use Sport = 2 periods/week without
+> padding other subjects to 30 periods. Weights, thresholds and remaining hours
+> are fictional experiment placeholders; they are **not** school rules.
 > The P0 exit gate (decision lock) is **P0-3** and has not been done yet.
 > Readiness checks TS-01..TS-10 and manual-edit/publish workflows remain for P5.
 
@@ -38,7 +41,7 @@ Spring Boot 4 modular artifacts and Jackson 3 (`tools.jackson`). See
 From the repository root:
 
 ```powershell
-# Unit and integration tests (55 tests; the 20-class test solves for 20 s)
+# Unit and integration tests (66 tests; the 20-class test solves for 20 s)
 mvn -f prototype/solver-p0/pom.xml test
 
 # Default 2-second solve of the 2-class baseline dataset
@@ -52,8 +55,12 @@ mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario imp
 # Custom dataset and 1-120 s normal solve budget
 mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--dataset path/to/dataset.json --seconds 5"
 
-# Weight experiment: classGap,teacherGap,heavySubject,subjectSpread,weeklyWarning
-mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario four-class --seconds 20 --seed 1 --weights 50,10,2,1,5 --no-grid"
+# Weight experiment: classGap,teacherGap,heavySubject,subjectSpread
+mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario four-class --seconds 20 --seed 1 --weights 50,10,2,1 --no-grid"
+
+# Override the global hard weekly limit (default 16, range 1-35; per-teacher
+# overrides in dataset JSON still take precedence)
+mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario four-class --seconds 10 --seed 1 --weekly-limit 12 --no-grid"
 
 # Benchmark (1-600 s): one solve records first initialized/hard-valid/complete times
 # and the best score observed at each checkpoint (default 30,120,600 filtered to budget)
@@ -61,7 +68,7 @@ mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario twe
 mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario four-class --benchmark --seconds 5 --seed 1 --checkpoints 1,3,5 --no-grid"
 
 # Export a 2-minute 20-class result to a self-contained readable HTML report
-# (class + teacher weekly grids, gap/spread/late-heavy summaries)
+# (staffing check, teacher weekly load, class + teacher grids, gap/spread/late-heavy summaries)
 mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario twenty-class --seconds 120 --seed 1 --no-grid --html prototype/solver-p0/reports/twenty-class-120s-seed-1.html"
 
 # Usage
@@ -80,10 +87,10 @@ defaults or school rules.
 
 | Scenario | Contents |
 |---|---|
-| `two-class` (default, `dataset.json`) | Section 11 dataset: 2 classes x 10 periods (20 lessons), 4 teachers shared across both classes, 4 rooms (1 lab, 1 computer room, 2 home rooms), 34 enabled slots of 35 (`TS35` disabled), 2 unavailability rows (T1), weights 10/6/4/3/5, weekly warning limit 6, heavy threshold 2.5, solve limit 120 s |
-| `four-class` | 4 classes x 30 periods (120 lessons), 7 subjects, 11 shared teachers (each teaches at least 2 classes), 1 shared lab, 1 shared computer room, 4 home rooms, 34 enabled slots, 2 unavailable slots per teacher (22 rows), weekly warning limit 12 |
-| `twenty-class` | 20 classes x 30 periods (600 lessons), 7 subjects, 30 shared teachers (each teaches at least 3 classes), 3 shared labs, 3 shared computer rooms, 20 home rooms, 34 enabled slots, 2 unavailable slots per teacher (60 rows), weekly warning limit 20 |
-| `impossible-daily-limit` | 2 classes x 10 periods (20 lessons); `T-MATH-1` teaches 8 MATH periods (4 per class) with a fictional daily limit of 1 over 5 teaching days, so at least 3 MATH occurrences cannot be placed without violating H-08. Fixed expected outcome: 17/20 placed, `0hard/-3medium/-4soft`, 3 unplaced `DAILY_LIMIT` reasons |
+| `two-class` (default, `dataset.json`) | Section 11 baseline walk-through fixture: 2 classes x 10 periods (20 lessons, no SPORT entry), 4 teachers shared across both classes, 4 rooms (1 lab, 1 computer room, 2 home rooms), 34 enabled slots of 35 (`TS35` disabled), 2 unavailability rows (T1), weights 10/6/4/3, global hard weekly limit 16 (default), no teacher overrides, heavy threshold 2.5, solve limit 120 s |
+| `four-class` | 4 classes x 28 periods (112 lessons; 7 subjects including Sport 2h, no padding), 11 shared teachers all within the 16-period weekly hard limit (ANG and HIST teachers at exactly 16h), 1 shared lab, 1 shared computer room, 4 home rooms, 34 enabled slots, 2 unavailable slots per teacher (22 rows), global hard weekly limit 16 |
+| `twenty-class` | 20 classes x 28 periods (560 lessons; 7 subjects including Sport 2h, no padding), 38 shared teachers staffed within the 16-period weekly hard limit (10 MATH at 12h; 5 each of PHY/TECH/ANG/HIST/ARTS at 16h; 3 SPORT at 14/14/12h), 3 shared labs, 3 shared computer rooms, 20 home rooms, 34 enabled slots, 2 unavailable slots per teacher (76 rows), global hard weekly limit 16 |
+| `impossible-daily-limit` | 2 classes x 10 periods (20 lessons, no SPORT); `T-MATH-1` teaches 8 MATH periods (4 per class) with a fictional daily limit of 1 over 5 teaching days, so at least 3 MATH occurrences cannot be placed without violating H-08. Fixed expected outcome: 17/20 placed, `0hard/-3medium/-4soft`, 3 unplaced `DAILY_LIMIT` reasons |
 
 `dataset.json`, `DatasetLoader` and `FictionalDatasets` still validate dataset
 integrity only; readiness checks TS-01..TS-10 are outside P0-2.
@@ -108,20 +115,25 @@ integrity only; readiness checks TS-01..TS-10 are outside P0-2.
   `HardMediumSoftScore`. `solverSettings` is exposed to constraints as a
   singleton problem-fact collection (`getSolverSettingsList()`) so soft
   constraints can `join(SolverSettings.class)`.
-- `SolverSettings` holds the five positive weights (`classGapWeight`,
-  `teacherGapWeight`, `heavySubjectWeight`, `subjectSpreadWeight`,
-  `weeklyWarningWeight`), `weeklyHoursWarningLimit`,
-  `heavySubjectCoefficientThreshold` and `solveTimeLimitSeconds`.
+- `SolverSettings` holds the four positive weights (`classGapWeight`,
+  `teacherGapWeight`, `heavySubjectWeight`, `subjectSpreadWeight`),
+  `weeklyHoursLimit` (hard global limit, default 16, range 1-35),
+  `heavySubjectCoefficientThreshold` and `solveTimeLimitSeconds`. It exposes
+  `effectiveWeeklyLimit(Teacher)` = teacher override when set, otherwise the
+  global limit.
+- `Teacher` carries an optional nullable `weeklyMaxHours` approved overtime
+  override (1-35; null = use global limit).
 - `DatasetLoader` validates references, uniqueness (including duplicate
   unavailability rows, which Timefold would reject as duplicate facts) and
-  limits, then expands curriculum weekly hours into lesson occurrences.
+  limits, then expands curriculum weekly hours into lesson occurrences. JSON
+  `weeklyHoursLimit` is optional and defaults to 16.
 
 ## Rules implemented (experimental)
 
 `TimetableConstraintProvider` implements the rules; score levels are hard, then
 medium completeness, then weighted soft penalties. All hard penalties use one
 hard unit per violation unit. `HardRuleValidator` independently duplicates
-H-01..H-08 directly from the domain objects and never reads the Timefold score.
+H-01..H-09 directly from the domain objects and never reads the Timefold score.
 
 | ID | Constraint | Penalty / measure (provisional) |
 |---|---|---|
@@ -133,21 +145,30 @@ H-01..H-08 directly from the domain objects and never reads the Timefold score.
 | H-06 | Teacher unavailability | 1 hard per lesson in an unavailable slot (duplicate rows do not stack) |
 | H-07 | Required room type, otherwise class home room | 1 hard per mismatched placed lesson; capacity not checked |
 | H-08 | Teacher daily limit (blank = no limit) | `count - dailyMax` hard per teacher/day above the limit |
+| H-09 | Teacher weekly hard limit (per-teacher `weeklyMaxHours` override when set, else global `weeklyHoursLimit`, default 16) | `placedPeriods - effectiveLimit` hard per teacher when strictly above the limit |
 | - | Completeness objective (not a publish rule) | `-1` medium per lesson that is not fully placed |
 | S-01 | Class gaps | empty periods strictly between first and last placed lesson of a class per day x `classGapWeight` |
 | S-02 | Teacher gaps | same measure per teacher per day x `teacherGapWeight` |
 | S-03 | Heavy subjects early | `(periodNo - 1)` per placed lesson whose coefficient is strictly greater than threshold x `heavySubjectWeight` |
 | S-04 | Spread subject hours | `count - 1` per class/subject/day with repeated occurrences x `subjectSpreadWeight` |
-| S-05 | Weekly limit warning | `(scheduledPeriods - limit)` when strictly above the limit x `weeklyWarningWeight`; also reported in the warning list |
 
-These measures, weights and thresholds are provisional P0-2 experiment choices
-for design questions Q-01..Q-03 and Q-21; P0-3 must accept or change them. They
-do not block solving or publishing (S-05 is soft and warning-only).
+Hard rules H-01..H-09 must never be violated in a solved or saved timetable;
+the weekly limit is enforced by the solver and independently revalidated, never
+downgraded to a soft warning. `StaffingShortageAnalyzer` reports, per subject,
+required periods, effective teacher capacity, teachers over their limit and
+shortfall periods when staffing cannot satisfy H-09; fictional scenarios add
+enough teachers to avoid shortages (or report them when they do not).
+
+The soft measures, weights and thresholds are provisional P0-2 experiment
+choices for design questions Q-02, Q-03 and Q-21; P0-3 must accept or change
+them. Soft rules S-01..S-04 never block solving or publishing. The global hard
+weekly limit default (16) and the H-09 rule are settled; only the optional
+per-teacher override approval metadata remains open under Q-01.
 
 ## Independent scoring and unplaced reasons
 
 - `ScoreEvaluator` recomputes the full hard/medium/soft score and per-criterion
-  breakdown, placed/unplaced counts and weekly warnings from the solution. Tests
+  breakdown (S-01..S-04) and placed/unplaced counts from the solution. Tests
   assert exact score parity with Timefold's `SolutionManager.update(...)` and
   with solved results.
 - `UnplacedReasonAnalyzer` explains each unplaced lesson deterministically,
@@ -168,7 +189,10 @@ do not block solving or publishing (S-05 is soft and warning-only).
 self-contained UTF-8 HTML file with inline CSS and no external assets. It
 contains:
 
-- run/score summary, weekly-limit warnings and unplaced reasons when present;
+- run/score summary and unplaced reasons when present;
+- staffing check under the hard weekly limit (required periods, effective
+  capacity, shortfall per subject) and teacher weekly load against each
+  teacher's effective limit (H-09);
 - class gap (S-01), teacher gap (S-02), repeated subjects in a day (S-04) and
   late heavy lessons (S-03) summaries and details;
 - a weekly grid for every class and every teacher, with gap periods highlighted
@@ -179,25 +203,29 @@ The detail helpers live in `ScoreEvaluator` (`classGapDetails`,
 independent score report; a "late heavy lesson" is a placed heavy lesson after
 P1 (`periodNo > 1`), the placements that incur the S-03 earliness penalty.
 `HtmlReportExporterTest` covers summary parity, HTML escaping, file writing and
-that a 20-class export contains 20 class grids and 30 teacher grids.
+that a 20-class export contains 20 class grids and 38 teacher grids plus the
+staffing and teacher-load sections.
 
 The checked-in example from a 120 s `twenty-class` solve (seed 1) is
 [`reports/twenty-class-120s-seed-1.html`](reports/twenty-class-120s-seed-1.html):
-600/600 placed, `0hard/0medium/-2645soft`, independent evaluator MATCH, hard
-rules PASS (8 class gaps, 87 teacher gaps, 113 repeated subject occurrences in
-105 class/subject/day groups, 159 late heavy lessons / 416 earliness units).
+560/560 placed, `0hard/0medium/-1694soft`, independent evaluator MATCH, hard
+rules H-01..H-09 PASS, staffing sufficient for every subject, 58 grids (20
+classes + 38 teachers). Soft measures: class gaps 5, teacher gaps 32, heavy
+earliness 285, subject spread repeats 104 (weighted penalties 50 / 192 / 1140 /
+312, total 1694).
 
 ## Tests
 
-`mvn -f prototype/solver-p0/pom.xml test` runs 55 tests:
+`mvn -f prototype/solver-p0/pom.xml test` runs 66 tests:
 
-- `DatasetLoaderTest` (16): baseline dataset, loader validation and weekly weight.
-- `HardRuleValidatorTest` (11): H-01..H-08 invalid states, penalty units, partial placements.
-- `ScoreEvaluatorTest` (6): soft measures, strict limits/thresholds, weight overrides and Timefold parity.
+- `DatasetLoaderTest` (20): baseline dataset, loader validation, weekly hard limit default/range/override and Sport fixture assumptions.
+- `HardRuleValidatorTest` (13): H-01..H-09 invalid states, penalty units, partial placements.
+- `StaffingShortageAnalyzerTest` (4): sufficient staffing, per-subject shortfalls, overload counting and shortage reporting.
+- `ScoreEvaluatorTest` (6): soft measures, strict thresholds, weight overrides and Timefold parity.
 - `UnplacedReasonAnalyzerTest` (8): all six reason categories plus determinism/sorting and search fallback.
 - `SmokeSolveTest` (3): 2-class solve, grids, version resolution.
 - `P02SolveIntegrationTest` (7): 2-, 4- and 20-class feasibility/score parity, impossible scenario across seeds, locks, benchmark checkpoints.
-- `HtmlReportExporterTest` (4): summary totals, class/teacher grids, 20-class coverage, escaping and HTML file writing.
+- `HtmlReportExporterTest` (5): summary totals, class/teacher grids, 20-class/38-teacher coverage, staffing/load sections, escaping and HTML file writing.
 
 ## Results and next step
 

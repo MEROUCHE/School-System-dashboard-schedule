@@ -1,6 +1,6 @@
 {
   "scenario": "Fictional P0-1 prototype dataset - Lycee Exemple, academic year 2026-2027",
-  "note": "All names, dates, codes, coefficients, weekly hours, weights and thresholds are fictional illustrative placeholders from docs/design.md section 11. They are not official school data, recommended defaults or school rules. P0-2 implements experimental Section 7.3 hard/soft constraints; open formulas and weights remain provisional for P0-3.",
+  "note": "All names, dates, codes, coefficients, weekly hours, weights and thresholds are fictional illustrative placeholders from docs/design.md section 11. They are not official school data, recommended defaults or school rules. P0-2 implements experimental Section 7.3 hard/soft constraints; the global weekly teaching limit is 16 periods as a hard rule (optional per-teacher overtime overrides may be set on teachers); open formulas and weights remain provisional for P0-3.",
   "academicYear": {
     "label": "2026-2027",
     "startDate": "2026-09-06",
@@ -11,8 +11,7 @@
     "teacherGapWeight": 6,
     "heavySubjectWeight": 4,
     "subjectSpreadWeight": 3,
-    "weeklyWarningWeight": 5,
-    "weeklyHoursWarningLimit": 6,
+    "weeklyHoursLimit": 16,
     "heavySubjectCoefficientThreshold": 2.5,
     "solveTimeLimitSeconds": 120
   },
@@ -66,10 +65,10 @@
     {"id": "SUB4", "code": "ANG", "name": "Anglais"}
   ],
   "teachers": [
-    {"id": "T1", "name": "M. Exemple", "email": "t1@example.test", "subjectCode": "MATH", "dailyMaxHours": 4},
-    {"id": "T2", "name": "Mme Exemple", "email": "t2@example.test", "subjectCode": "PHY", "dailyMaxHours": null},
-    {"id": "T3", "name": "M. Exemple-Deux", "email": "t3@example.test", "subjectCode": "TECH", "dailyMaxHours": 3},
-    {"id": "T4", "name": "Mme Exemple-Deux", "email": "t4@example.test", "subjectCode": "ANG", "dailyMaxHours": null}
+    {"id": "T1", "name": "M. Exemple", "email": "t1@example.test", "subjectCode": "MATH", "dailyMaxHours": 4, "weeklyMaxHours": null},
+    {"id": "T2", "name": "Mme Exemple", "email": "t2@example.test", "subjectCode": "PHY", "dailyMaxHours": null, "weeklyMaxHours": null},
+    {"id": "T3", "name": "M. Exemple-Deux", "email": "t3@example.test", "subjectCode": "TECH", "dailyMaxHours": 3, "weeklyMaxHours": null},
+    {"id": "T4", "name": "Mme Exemple-Deux", "email": "t4@example.test", "subjectCode": "ANG", "dailyMaxHours": null, "weeklyMaxHours": null}
   ],
   "teacherUnavailabilities": [
     {"teacherId": "T1", "timeSlotId": "TS8"},

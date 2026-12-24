@@ -162,6 +162,76 @@ class HardRuleValidatorTest {
         assertEquals(2, result.hardPenaltyUnits());
     }
 
+    @Test
+    void h09RejectsTeacherWeeklyLimitExcessAndScalesWithExcess() {
+        TimetableSolution solution = TestFixtures.datasetWith(
+                "\"weeklyHoursLimit\": 16", "\"weeklyHoursLimit\": 4");
+        // 4 T1 periods on Sunday + 1 on Monday = 5 periods (daily max 4 is respected).
+        TestFixtures.place(solution, "C1-MATH-1", "TS1", "R1");
+        TestFixtures.place(solution, "C1-MATH-2", "TS2", "R1");
+        TestFixtures.place(solution, "C1-MATH-3", "TS3", "R1");
+        TestFixtures.place(solution, "C1-MATH-4", "TS4", "R1");
+        TestFixtures.place(solution, "C2-MATH-1", "TS9", "R3");
+
+        HardRuleValidator.ValidationResult result = HardRuleValidator.validate(solution);
+
+        assertEquals(List.of("H-09"), ruleIds(result));
+        assertEquals(1, result.hardPenaltyUnits());
+        HardRuleValidator.Violation violation = result.violations().get(0);
+        assertTrue(violation.message().contains("T1"));
+        assertTrue(violation.message().contains("5 placed periods"));
+        assertTrue(violation.message().contains("weekly limit 4"));
+        assertEquals(List.of("C1-MATH-1", "C1-MATH-2", "C1-MATH-3", "C1-MATH-4", "C2-MATH-1"),
+                violation.lessonIds());
+
+        TimetableSolution twoExcess = TestFixtures.datasetWith(
+                "\"weeklyHoursLimit\": 16", "\"weeklyHoursLimit\": 4");
+        TestFixtures.place(twoExcess, "C1-MATH-1", "TS1", "R1");
+        TestFixtures.place(twoExcess, "C1-MATH-2", "TS2", "R1");
+        TestFixtures.place(twoExcess, "C1-MATH-3", "TS3", "R1");
+        TestFixtures.place(twoExcess, "C1-MATH-4", "TS4", "R1");
+        TestFixtures.place(twoExcess, "C2-MATH-1", "TS9", "R3");
+        TestFixtures.place(twoExcess, "C2-MATH-2", "TS10", "R3");
+        TestFixtures.place(twoExcess, "C2-MATH-3", "TS11", "R3");
+
+        HardRuleValidator.ValidationResult twoExcessResult = HardRuleValidator.validate(twoExcess);
+
+        assertEquals(List.of("H-09"), ruleIds(twoExcessResult));
+        assertEquals(3, twoExcessResult.hardPenaltyUnits());
+    }
+
+    @Test
+    void h09IsHardValidAtTheLimitAndUsesPerTeacherOverride() {
+        TimetableSolution atLimit = TestFixtures.datasetWith(
+                "\"weeklyHoursLimit\": 16", "\"weeklyHoursLimit\": 4");
+        TestFixtures.place(atLimit, "C1-MATH-1", "TS1", "R1");
+        TestFixtures.place(atLimit, "C1-MATH-2", "TS2", "R1");
+        TestFixtures.place(atLimit, "C1-MATH-3", "TS3", "R1");
+        TestFixtures.place(atLimit, "C1-MATH-4", "TS4", "R1");
+
+        HardRuleValidator.ValidationResult atLimitResult = HardRuleValidator.validate(atLimit);
+
+        assertTrue(atLimitResult.hardValid());
+        assertTrue(atLimitResult.violations().isEmpty());
+
+        // Approved overtime override: T1 may teach 6 periods even though global limit is 4.
+        TimetableSolution override = TestFixtures.datasetWith(
+                "\"subjectCode\": \"MATH\", \"dailyMaxHours\": 4, \"weeklyMaxHours\": null",
+                "\"subjectCode\": \"MATH\", \"dailyMaxHours\": 4, \"weeklyMaxHours\": 6");
+        override.setSolverSettings(override.getSolverSettings().withWeeklyHoursLimit(4));
+        TestFixtures.place(override, "C1-MATH-1", "TS1", "R1");
+        TestFixtures.place(override, "C1-MATH-2", "TS2", "R1");
+        TestFixtures.place(override, "C1-MATH-3", "TS3", "R1");
+        TestFixtures.place(override, "C1-MATH-4", "TS4", "R1");
+        TestFixtures.place(override, "C2-MATH-1", "TS9", "R3");
+        TestFixtures.place(override, "C2-MATH-2", "TS10", "R3");
+
+        HardRuleValidator.ValidationResult overrideResult = HardRuleValidator.validate(override);
+
+        assertTrue(overrideResult.hardValid());
+        assertTrue(overrideResult.violations().isEmpty());
+    }
+
     private static List<String> ruleIds(HardRuleValidator.ValidationResult result) {
         return result.violations().stream().map(HardRuleValidator.Violation::ruleId).toList();
     }

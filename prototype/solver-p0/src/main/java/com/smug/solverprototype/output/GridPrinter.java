@@ -6,6 +6,7 @@ import com.smug.solverprototype.domain.Teacher;
 import com.smug.solverprototype.domain.TimeSlot;
 import com.smug.solverprototype.domain.TimetableSolution;
 import com.smug.solverprototype.scoring.ScoreEvaluator;
+import com.smug.solverprototype.validation.StaffingShortageAnalyzer;
 import com.smug.solverprototype.validation.UnplacedReasonAnalyzer;
 
 import java.io.PrintStream;
@@ -45,7 +46,9 @@ public final class GridPrinter {
         out.println("Teachers: " + solution.getTeachers().size()
                 + " " + solution.getTeachers().stream()
                 .map(t -> t.id() + "=" + t.name() + " (" + t.subjectCode()
-                        + ", dailyMax=" + (t.dailyMaxHours() == null ? "none" : t.dailyMaxHours()) + ")")
+                        + ", dailyMax=" + (t.dailyMaxHours() == null ? "none" : t.dailyMaxHours())
+                        + ", weeklyLimit=" + solution.getSolverSettings().effectiveWeeklyLimit(t)
+                        + (t.weeklyMaxHours() == null ? "" : " override") + ")")
                 .toList());
         out.println("Rooms: " + solution.getRooms().size()
                 + " " + solution.getRooms().stream()
@@ -68,10 +71,22 @@ public final class GridPrinter {
                 + ", teacherGap=" + solution.getSolverSettings().teacherGapWeight()
                 + ", heavySubject=" + solution.getSolverSettings().heavySubjectWeight()
                 + ", subjectSpread=" + solution.getSolverSettings().subjectSpreadWeight()
-                + ", weeklyWarning=" + solution.getSolverSettings().weeklyWarningWeight()
-                + "; weeklyWarningLimit=" + solution.getSolverSettings().weeklyHoursWarningLimit()
+                + "; weeklyHoursLimit=" + solution.getSolverSettings().weeklyHoursLimit() + " (hard, per-teacher overrides may apply)"
                 + "; heavyThreshold=" + solution.getSolverSettings().heavySubjectCoefficientThreshold()
                 + "; solveTimeLimitSeconds=" + solution.getSolverSettings().solveTimeLimitSeconds());
+        List<StaffingShortageAnalyzer.SubjectShortage> shortages =
+                StaffingShortageAnalyzer.analyze(solution);
+        if (shortages.isEmpty()) {
+            out.println("Staffing check (weekly hard limit): sufficient for every subject");
+        } else {
+            out.println("Staffing check (weekly hard limit): SHORT "
+                    + shortages.stream()
+                    .map(s -> s.subjectCode() + " short by " + s.shortagePeriods() + " period(s)"
+                            + " (required " + s.requiredPeriods()
+                            + ", teacher capacity " + s.teacherCapacityPeriods()
+                            + ", teachers over limit " + s.teachersOverLimit() + ")")
+                    .collect(Collectors.joining("; ")));
+        }
     }
 
     public static void printResultSummary(
@@ -90,7 +105,7 @@ public final class GridPrinter {
         out.println("Measured wall time: " + elapsed.toMillis() + " ms");
         out.println("Placed (slot + room): " + report.placedLessons() + " / " + report.totalLessons()
                 + "; not fully placed: " + report.unplacedLessons());
-        out.println("Independent hard rules H-01..H-08: " + (report.hardValid() ? "PASS" : "FAIL")
+        out.println("Independent hard rules H-01..H-09: " + (report.hardValid() ? "PASS" : "FAIL")
                 + "; complete: " + (report.complete() ? "yes" : "no"));
         if (!report.validation().violations().isEmpty()) {
             for (var violation : report.validation().violations()) {
@@ -100,23 +115,12 @@ public final class GridPrinter {
         out.println("Soft measures: classGaps=" + report.measures().classGaps()
                 + ", teacherGaps=" + report.measures().teacherGaps()
                 + ", heavyEarliness=" + report.measures().heavyEarliness()
-                + ", subjectSpreadRepeats=" + report.measures().subjectSpreadRepeats()
-                + ", teachersOverWeeklyLimit=" + report.measures().teachersOverWeeklyLimit()
-                + ", weeklyWarningExcessPeriods=" + report.measures().weeklyWarningExcessPeriods());
+                + ", subjectSpreadRepeats=" + report.measures().subjectSpreadRepeats());
         out.println("Weighted soft penalties: classGaps=" + report.penalties().classGapPenalty()
                 + ", teacherGaps=" + report.penalties().teacherGapPenalty()
                 + ", heavySubject=" + report.penalties().heavySubjectPenalty()
                 + ", subjectSpread=" + report.penalties().subjectSpreadPenalty()
-                + ", weeklyWarning=" + report.penalties().weeklyWarningPenalty()
                 + ", total=" + report.penalties().totalSoftPenalty());
-        if (report.warnings().isEmpty()) {
-            out.println("Weekly-limit warnings: none");
-        } else {
-            out.println("Weekly-limit warnings: " + report.warnings().stream()
-                    .map(w -> w.teacherId() + "=" + w.scheduledPeriods() + "h (limit "
-                            + w.limit() + ", excess " + w.excess() + ")")
-                    .collect(Collectors.joining("; ")));
-        }
         if (unplacedReasons.isEmpty()) {
             out.println("Unplaced reasons: none");
         } else {

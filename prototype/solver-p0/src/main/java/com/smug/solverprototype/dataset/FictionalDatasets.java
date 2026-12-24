@@ -55,8 +55,10 @@ public final class FictionalDatasets {
     }
 
     /**
-     * 4 classes, 30 periods per class (120 lessons), 11 shared teachers,
-     * 1 shared lab and 1 shared computer room, 2 unavailable slots per teacher.
+     * 4 classes, 28 periods per class (112 lessons: Sport is 2 periods/week and
+     * no other subject is padded), 11 shared teachers, 1 shared lab and
+     * 1 shared computer room, 2 unavailable slots per teacher. Every teacher's
+     * assigned load is at most the default 16-period weekly hard limit.
      */
     public static TimetableSolution fourClass() {
         List<SubjectSpec> subjects = List.of(
@@ -66,43 +68,48 @@ public final class FictionalDatasets {
                 new SubjectSpec("ANG", "English", "2.0", 4, null, 1, 5),
                 new SubjectSpec("HIST", "History", "1.5", 4, null, 1, 5),
                 new SubjectSpec("ARTS", "Arts", "1.5", 4, null, 2, 4),
-                new SubjectSpec("SPORT", "Sport", "1.0", 4, null, 1, 5)
+                new SubjectSpec("SPORT", "Sport", "1.0", 2, null, 1, 5)
         );
         return build(
-                "Fictional P0-2 heavy-load 4-class scenario (30 periods per class)",
-                "Fictional experiment data only; not official school data or rules. 4 classes x 30 hours, shared teachers, 1 shared lab, 1 shared computer room, teacher unavailability.",
+                "Fictional P0-2 heavy-load 4-class scenario (28 periods per class, Sport 2h)",
+                "Fictional experiment data only; not official school data or rules. 4 classes x 28 hours (Sport 2h, no padding), 11 shared teachers within the 16-period weekly hard limit, 1 shared lab, 1 shared computer room, teacher unavailability.",
                 subjects,
                 4,
                 1,
                 1,
                 2,
-                new SolverSettings(10, 6, 4, 3, 5, 12, HEAVY_THRESHOLD, 120)
+                new SolverSettings(10, 6, 4, 3, SolverSettings.DEFAULT_WEEKLY_HOURS_LIMIT, HEAVY_THRESHOLD, 120)
         );
     }
 
     /**
-     * 20 classes, 30 periods per class (600 lessons), 30 shared teachers,
+     * 20 classes, 28 periods per class (560 lessons: Sport is 2 periods/week
+     * and no other subject is padded), 38 shared teachers staffed so no
+     * subject is short under the default 16-period weekly hard limit,
      * 3 shared labs and 3 shared computer rooms, 2 unavailable slots per teacher.
      */
     public static TimetableSolution twentyClass() {
         List<SubjectSpec> subjects = List.of(
-                new SubjectSpec("MATH", "Mathematics", "4.0", 6, null, 6, 6),
-                new SubjectSpec("PHY", "Physics", "3.0", 4, "lab", 4, 5),
-                new SubjectSpec("TECH", "Technology", "2.5", 4, "computer_room", 4, 5),
-                new SubjectSpec("ANG", "English", "2.0", 4, null, 4, 5),
-                new SubjectSpec("HIST", "History", "1.5", 4, null, 4, 5),
-                new SubjectSpec("ARTS", "Arts", "1.5", 4, null, 4, 5),
-                new SubjectSpec("SPORT", "Sport", "1.0", 4, null, 4, 5)
+                // 20 classes x 6h = 120h; at 16h/week a teacher can cover 2 MATH classes -> 10 teachers (12h each).
+                new SubjectSpec("MATH", "Mathematics", "4.0", 6, null, 10, 6),
+                // 20 classes x 4h = 80h; at 16h/week a teacher covers 4 classes -> 5 teachers (16h each).
+                new SubjectSpec("PHY", "Physics", "3.0", 4, "lab", 5, 5),
+                new SubjectSpec("TECH", "Technology", "2.5", 4, "computer_room", 5, 5),
+                new SubjectSpec("ANG", "English", "2.0", 4, null, 5, 5),
+                new SubjectSpec("HIST", "History", "1.5", 4, null, 5, 5),
+                new SubjectSpec("ARTS", "Arts", "1.5", 4, null, 5, 5),
+                // 20 classes x 2h = 40h; at 16h/week 3 teachers suffice (14, 14 and 12 periods).
+                new SubjectSpec("SPORT", "Sport", "1.0", 2, null, 3, 5)
         );
         return build(
-                "Fictional P0-2 heavy-load 20-class scenario (30 periods per class)",
-                "Fictional experiment data only; not official school data or rules. 20 classes x 30 hours, shared teachers, limited shared labs and computer rooms, teacher unavailability.",
+                "Fictional P0-2 heavy-load 20-class scenario (28 periods per class, Sport 2h)",
+                "Fictional experiment data only; not official school data or rules. 20 classes x 28 hours (Sport 2h, no padding), 38 shared teachers staffed within the 16-period weekly hard limit, limited shared labs and computer rooms, teacher unavailability.",
                 subjects,
                 20,
                 3,
                 3,
                 2,
-                new SolverSettings(10, 6, 4, 3, 5, 20, HEAVY_THRESHOLD, 120)
+                new SolverSettings(10, 6, 4, 3, SolverSettings.DEFAULT_WEEKLY_HOURS_LIMIT, HEAVY_THRESHOLD, 120)
         );
     }
 
@@ -126,7 +133,7 @@ public final class FictionalDatasets {
                 1,
                 1,
                 2,
-                new SolverSettings(10, 6, 4, 3, 5, 6, HEAVY_THRESHOLD, 120)
+                new SolverSettings(10, 6, 4, 3, SolverSettings.DEFAULT_WEEKLY_HOURS_LIMIT, HEAVY_THRESHOLD, 120)
         );
     }
 
@@ -193,7 +200,8 @@ public final class FictionalDatasets {
                         "Fictional Teacher " + spec.code + "-" + n,
                         "t-" + spec.code.toLowerCase() + "-" + n + "@example.test",
                         spec.code,
-                        spec.dailyMaxHours
+                        spec.dailyMaxHours,
+                        null
                 );
                 subjectTeachers.add(teacher);
                 teachers.add(teacher);

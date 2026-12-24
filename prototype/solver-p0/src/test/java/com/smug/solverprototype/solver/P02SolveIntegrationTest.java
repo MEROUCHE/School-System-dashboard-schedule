@@ -6,6 +6,7 @@ import com.smug.solverprototype.domain.Lesson;
 import com.smug.solverprototype.domain.TimetableSolution;
 import com.smug.solverprototype.scoring.ScoreEvaluator;
 import com.smug.solverprototype.support.TestFixtures;
+import com.smug.solverprototype.validation.StaffingShortageAnalyzer;
 import com.smug.solverprototype.validation.UnplacedReasonAnalyzer;
 import com.smug.solverprototype.validation.UnplacedReasonCode;
 import org.junit.jupiter.api.Test;
@@ -52,10 +53,16 @@ class P02SolveIntegrationTest {
         TimetableSolution problem = FictionalDatasets.fourClass();
 
         assertEquals(4, problem.getClasses().size());
-        assertEquals(120, problem.getLessons().size());
-        assertEquals(Map.of("C1", 30L, "C2", 30L, "C3", 30L, "C4", 30L),
+        assertEquals(112, problem.getLessons().size());
+        assertEquals(Map.of("C1", 28L, "C2", 28L, "C3", 28L, "C4", 28L),
                 problem.getLessons().stream().collect(Collectors.groupingBy(
                         lesson -> lesson.getSchoolClass().id(), Collectors.counting())));
+        Map<String, Long> sportPerClass = problem.getLessons().stream()
+                .filter(lesson -> lesson.getSubject().code().equals("SPORT"))
+                .collect(Collectors.groupingBy(lesson -> lesson.getSchoolClass().id(), Collectors.counting()));
+        assertEquals(4, sportPerClass.size());
+        assertTrue(sportPerClass.values().stream().allMatch(hours -> hours == 2L),
+                "Sport must be 2 periods per class per week, with no padding of other subjects");
         assertEquals(11, problem.getTeachers().size());
         assertEquals(1, problem.getRooms().stream().filter(room -> room.roomType().equals("lab")).count());
         assertEquals(1, problem.getRooms().stream().filter(room -> room.roomType().equals("computer_room")).count());
@@ -68,6 +75,8 @@ class P02SolveIntegrationTest {
         assertEquals(11, classesByTeacher.size());
         assertTrue(classesByTeacher.values().stream().allMatch(classes -> classes.size() >= 2),
                 "Every teacher should be shared across multiple classes");
+        assertTrue(StaffingShortageAnalyzer.analyze(problem).isEmpty(),
+                "Fictional staffing must cover every subject within the 16-period weekly limit");
 
         SolverRunner.SolveResult result = SolverRunner.solve(problem, Duration.ofSeconds(5), 1L);
         TimetableSolution solution = result.solution();
@@ -75,22 +84,19 @@ class P02SolveIntegrationTest {
 
         assertTrue(report.complete());
         assertTrue(report.hardValid());
-        assertEquals(120, report.placedLessons());
+        assertEquals(112, report.placedLessons());
         assertEquals(0, solution.getScore().hardScore());
         assertEquals(0, solution.getScore().mediumScore());
         assertEquals(solution.getScore(), report.totalScore());
         assertTrue(report.validation().violations().isEmpty());
         assertTrue(UnplacedReasonAnalyzer.analyze(solution).isEmpty());
-        assertEquals(0, report.measures().classGaps());
-        List<ScoreEvaluator.TeacherLoadWarning> warnings = report.warnings();
-        assertEquals(3, warnings.size());
-        assertEquals(List.of("T-ANG-1", "T-HIST-1", "T-SPORT-1"),
-                warnings.stream().map(ScoreEvaluator.TeacherLoadWarning::teacherId).toList());
-        assertTrue(warnings.stream().allMatch(warning ->
-                warning.scheduledPeriods() == 16 && warning.limit() == 12 && warning.excess() == 4));
-        assertEquals(12, report.measures().weeklyWarningExcessPeriods());
-        assertTrue(report.penalties().weeklyWarningPenalty() > 0,
-                "Weekly-limit warnings are soft-penalised but must not block a complete solution");
+        assertTrue(report.measures().classGaps() <= 2,
+                "Class gaps should stay low in the feasible 4-class scenario, got " + report.measures().classGaps());
+        assertTrue(StaffingShortageAnalyzer.analyze(solution).isEmpty());
+        List<ScoreEvaluator.TeacherWeeklyLoad> loads = ScoreEvaluator.teacherWeeklyLoads(solution);
+        assertTrue(loads.stream().noneMatch(ScoreEvaluator.TeacherWeeklyLoad::violation));
+        assertTrue(loads.stream().allMatch(load -> load.placedPeriods() <= 16 && load.effectiveLimit() == 16));
+        assertEquals(16, loads.stream().mapToInt(ScoreEvaluator.TeacherWeeklyLoad::placedPeriods).max().orElse(0));
     }
 
     @Test
@@ -98,24 +104,32 @@ class P02SolveIntegrationTest {
         TimetableSolution problem = FictionalDatasets.twentyClass();
 
         assertEquals(20, problem.getClasses().size());
-        assertEquals(600, problem.getLessons().size());
+        assertEquals(560, problem.getLessons().size());
         Map<String, Long> hoursPerClass = problem.getLessons().stream().collect(Collectors.groupingBy(
                 lesson -> lesson.getSchoolClass().id(), Collectors.counting()));
         assertEquals(20, hoursPerClass.size());
-        assertTrue(hoursPerClass.values().stream().allMatch(hours -> hours == 30L),
-                "Every class should carry the 30-period fictional heavy load");
-        assertEquals(30, problem.getTeachers().size());
+        assertTrue(hoursPerClass.values().stream().allMatch(hours -> hours == 28L),
+                "Every class should carry 28 periods: Sport 2h with no padding of other subjects");
+        Map<String, Long> sportPerClass = problem.getLessons().stream()
+                .filter(lesson -> lesson.getSubject().code().equals("SPORT"))
+                .collect(Collectors.groupingBy(lesson -> lesson.getSchoolClass().id(), Collectors.counting()));
+        assertEquals(20, sportPerClass.size());
+        assertTrue(sportPerClass.values().stream().allMatch(hours -> hours == 2L),
+                "Sport must be 2 periods per class per week");
+        assertEquals(38, problem.getTeachers().size());
         assertEquals(3, problem.getRooms().stream().filter(room -> room.roomType().equals("lab")).count());
         assertEquals(3, problem.getRooms().stream().filter(room -> room.roomType().equals("computer_room")).count());
         assertEquals(34, problem.getEnabledTimeSlots().size());
-        assertEquals(60, problem.getTeacherUnavailabilities().size());
+        assertEquals(76, problem.getTeacherUnavailabilities().size());
         Map<String, Set<String>> classesByTeacher = problem.getLessons().stream()
                 .collect(Collectors.groupingBy(
                         lesson -> lesson.getTeacher().id(),
                         Collectors.mapping(lesson -> lesson.getSchoolClass().id(), Collectors.toSet())));
-        assertEquals(30, classesByTeacher.size());
-        assertTrue(classesByTeacher.values().stream().allMatch(classes -> classes.size() >= 3),
+        assertEquals(38, classesByTeacher.size());
+        assertTrue(classesByTeacher.values().stream().allMatch(classes -> classes.size() >= 2),
                 "Every teacher should be shared across classes");
+        assertTrue(StaffingShortageAnalyzer.analyze(problem).isEmpty(),
+                "Fictional staffing must cover every subject within the 16-period weekly limit");
 
         SolverRunner.SolveResult result = SolverRunner.solve(problem, Duration.ofSeconds(20), 1L);
         TimetableSolution solution = result.solution();
@@ -123,18 +137,19 @@ class P02SolveIntegrationTest {
 
         assertTrue(report.complete());
         assertTrue(report.hardValid());
-        assertEquals(600, report.placedLessons());
+        assertEquals(560, report.placedLessons());
         assertEquals(0, solution.getScore().hardScore());
         assertEquals(0, solution.getScore().mediumScore());
         assertEquals(solution.getScore(), report.totalScore());
         assertTrue(report.validation().violations().isEmpty());
         assertTrue(UnplacedReasonAnalyzer.analyze(solution).isEmpty());
-        List<ScoreEvaluator.TeacherLoadWarning> warnings = report.warnings();
-        assertEquals(2, warnings.size());
-        assertEquals(List.of("T-MATH-1", "T-MATH-2"),
-                warnings.stream().map(ScoreEvaluator.TeacherLoadWarning::teacherId).toList());
-        assertTrue(warnings.stream().allMatch(warning ->
-                warning.scheduledPeriods() == 24 && warning.limit() == 20 && warning.excess() == 4));
+        assertTrue(StaffingShortageAnalyzer.analyze(solution).isEmpty());
+        List<ScoreEvaluator.TeacherWeeklyLoad> loads = ScoreEvaluator.teacherWeeklyLoads(solution);
+        assertEquals(38, loads.size());
+        assertTrue(loads.stream().noneMatch(ScoreEvaluator.TeacherWeeklyLoad::violation));
+        assertTrue(loads.stream().allMatch(load -> load.placedPeriods() <= 16 && load.effectiveLimit() == 16));
+        assertEquals(16, loads.stream().mapToInt(ScoreEvaluator.TeacherWeeklyLoad::placedPeriods).max().orElse(0),
+                "The fictional staffing should use the full 16-period allowance for some teachers");
     }
 
     @Test

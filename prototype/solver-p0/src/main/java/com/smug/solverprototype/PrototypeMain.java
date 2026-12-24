@@ -38,6 +38,7 @@ public final class PrototypeMain {
         Integer seconds = null;
         Long seed = 0L;
         List<Long> weightOverride = null;
+        Integer weeklyLimitOverride = null;
         boolean benchmark = false;
         boolean noGrid = false;
         Path htmlPath = null;
@@ -73,9 +74,25 @@ public final class PrototypeMain {
                     case "--weights" -> {
                         if (i + 1 >= args.length) {
                             throw new IllegalArgumentException(
-                                    "--weights requires five comma-separated positive integers: class,teacher,heavy,spread,weekly");
+                                    "--weights requires four comma-separated positive integers: class,teacher,heavy,spread");
                         }
                         weightOverride = parseWeights(args[++i]);
+                    }
+                    case "--weekly-limit" -> {
+                        if (i + 1 >= args.length) {
+                            throw new IllegalArgumentException("--weekly-limit requires a number of periods");
+                        }
+                        int limit;
+                        try {
+                            limit = Integer.parseInt(args[++i]);
+                        } catch (NumberFormatException e) {
+                            throw new IllegalArgumentException("Invalid --weekly-limit value");
+                        }
+                        if (limit < 1 || limit > 35) {
+                            throw new IllegalArgumentException(
+                                    "--weekly-limit must be between 1 and 35 periods per week");
+                        }
+                        weeklyLimitOverride = limit;
                     }
                     case "--benchmark" -> benchmark = true;
                     case "--no-grid" -> noGrid = true;
@@ -163,9 +180,12 @@ public final class PrototypeMain {
                         weightOverride.get(0),
                         weightOverride.get(1),
                         weightOverride.get(2),
-                        weightOverride.get(3),
-                        weightOverride.get(4)
+                        weightOverride.get(3)
                 ));
+            }
+            if (weeklyLimitOverride != null) {
+                SolverSettings base = problem.getSolverSettings();
+                problem.setSolverSettings(base.withWeeklyHoursLimit(weeklyLimitOverride));
             }
 
             System.out.println("=== P0-2 Timefold prototype (throwaway; independent of the main app) ===");
@@ -206,7 +226,7 @@ public final class PrototypeMain {
                 }
             } else {
                 System.out.println("Running P0-2 Section 7.3 rules solve for " + effectiveSeconds
-                        + " s (seed " + seed + "; hard H-01..H-08, soft S-01..S-05).");
+                        + " s (seed " + seed + "; hard H-01..H-09, soft S-01..S-04).");
                 SolverRunner.SolveResult result = SolverRunner.solve(
                         problem,
                         Duration.ofSeconds(effectiveSeconds),
@@ -305,8 +325,8 @@ public final class PrototypeMain {
 
     private static List<Long> parseWeights(String value) {
         String[] parts = value.split(",");
-        if (parts.length != 5) {
-            throw new IllegalArgumentException("--weights requires exactly five values: class,teacher,heavy,spread,weekly");
+        if (parts.length != 4) {
+            throw new IllegalArgumentException("--weights requires exactly four values: class,teacher,heavy,spread");
         }
         List<Long> weights = new ArrayList<>();
         for (String part : parts) {
@@ -351,7 +371,8 @@ public final class PrototypeMain {
         System.out.println("  --seconds <n>       normal solve: 1-120 s (default " + DEFAULT_SMOKE_SECONDS
                 + "); benchmark: 1-" + MAX_BENCHMARK_SECONDS + " s (default " + DEFAULT_BENCHMARK_SECONDS + ")");
         System.out.println("  --seed <n>          Timefold random seed (default 0)");
-        System.out.println("  --weights <c,t,h,s,w>  override classGap,teacherGap,heavySubject,subjectSpread,weeklyWarning weights");
+        System.out.println("  --weights <c,t,h,s> override classGap,teacherGap,heavySubject,subjectSpread weights");
+        System.out.println("  --weekly-limit <n>  override the global hard weekly limit (default 16, 1-35; per-teacher overrides in dataset JSON still apply)");
         System.out.println("  --benchmark         record first feasible/complete times and checkpoint scores in one solve");
         System.out.println("  --checkpoints <s,...> benchmark checkpoint seconds (default 30,120,600 filtered to --seconds)");
         System.out.println("  --no-grid           do not print class timetable grids");
