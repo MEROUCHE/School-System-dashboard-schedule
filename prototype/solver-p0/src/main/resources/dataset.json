@@ -1,0 +1,97 @@
+{
+  "scenario": "Fictional P0-1 prototype dataset - Lycee Exemple, academic year 2026-2027",
+  "note": "All names, dates, codes, coefficients, weekly hours, weights and thresholds are fictional illustrative placeholders from docs/design.md section 11. They are not official school data, recommended defaults or school rules. P0-1 loads the dataset and domain model only; Section 7.3 rules are implemented in P0-2.",
+  "academicYear": {
+    "label": "2026-2027",
+    "startDate": "2026-09-06",
+    "endDate": "2027-06-30"
+  },
+  "solverSettings": {
+    "classGapWeight": 10,
+    "teacherGapWeight": 6,
+    "heavySubjectWeight": 4,
+    "subjectSpreadWeight": 3,
+    "weeklyHoursWarningLimit": 6,
+    "heavySubjectCoefficientThreshold": 2.5,
+    "solveTimeLimitSeconds": 120
+  },
+  "rooms": [
+    {"id": "R1", "name": "Salle 101", "capacity": 36, "roomType": "classroom"},
+    {"id": "R2", "name": "Labo 1", "capacity": 24, "roomType": "lab"},
+    {"id": "R3", "name": "Salle 102", "capacity": 40, "roomType": "classroom"},
+    {"id": "R4", "name": "Info 1", "capacity": 30, "roomType": "computer_room"}
+  ],
+  "timeSlots": [
+    {"id": "TS1", "dayNo": 1, "periodNo": 1, "startTime": "08:00", "endTime": "09:00", "enabled": true},
+    {"id": "TS2", "dayNo": 1, "periodNo": 2, "startTime": "09:00", "endTime": "09:55", "enabled": true},
+    {"id": "TS3", "dayNo": 1, "periodNo": 3, "startTime": "10:05", "endTime": "11:00", "enabled": true},
+    {"id": "TS4", "dayNo": 1, "periodNo": 4, "startTime": "11:00", "endTime": "12:00", "enabled": true},
+    {"id": "TS5", "dayNo": 1, "periodNo": 5, "startTime": "13:00", "endTime": "14:00", "enabled": true},
+    {"id": "TS6", "dayNo": 1, "periodNo": 6, "startTime": "14:00", "endTime": "15:00", "enabled": true},
+    {"id": "TS7", "dayNo": 1, "periodNo": 7, "startTime": "15:00", "endTime": "16:00", "enabled": true},
+    {"id": "TS8", "dayNo": 2, "periodNo": 1, "startTime": "08:00", "endTime": "09:00", "enabled": true},
+    {"id": "TS9", "dayNo": 2, "periodNo": 2, "startTime": "09:00", "endTime": "09:55", "enabled": true},
+    {"id": "TS10", "dayNo": 2, "periodNo": 3, "startTime": "10:05", "endTime": "11:00", "enabled": true},
+    {"id": "TS11", "dayNo": 2, "periodNo": 4, "startTime": "11:00", "endTime": "12:00", "enabled": true},
+    {"id": "TS12", "dayNo": 2, "periodNo": 5, "startTime": "13:00", "endTime": "14:00", "enabled": true},
+    {"id": "TS13", "dayNo": 2, "periodNo": 6, "startTime": "14:00", "endTime": "15:00", "enabled": true},
+    {"id": "TS14", "dayNo": 2, "periodNo": 7, "startTime": "15:00", "endTime": "16:00", "enabled": true},
+    {"id": "TS15", "dayNo": 3, "periodNo": 1, "startTime": "08:00", "endTime": "09:00", "enabled": true},
+    {"id": "TS16", "dayNo": 3, "periodNo": 2, "startTime": "09:00", "endTime": "09:55", "enabled": true},
+    {"id": "TS17", "dayNo": 3, "periodNo": 3, "startTime": "10:05", "endTime": "11:00", "enabled": true},
+    {"id": "TS18", "dayNo": 3, "periodNo": 4, "startTime": "11:00", "endTime": "12:00", "enabled": true},
+    {"id": "TS19", "dayNo": 3, "periodNo": 5, "startTime": "13:00", "endTime": "14:00", "enabled": true},
+    {"id": "TS20", "dayNo": 3, "periodNo": 6, "startTime": "14:00", "endTime": "15:00", "enabled": true},
+    {"id": "TS21", "dayNo": 3, "periodNo": 7, "startTime": "15:00", "endTime": "16:00", "enabled": true},
+    {"id": "TS22", "dayNo": 4, "periodNo": 1, "startTime": "08:00", "endTime": "09:00", "enabled": true},
+    {"id": "TS23", "dayNo": 4, "periodNo": 2, "startTime": "09:00", "endTime": "09:55", "enabled": true},
+    {"id": "TS24", "dayNo": 4, "periodNo": 3, "startTime": "10:05", "endTime": "11:00", "enabled": true},
+    {"id": "TS25", "dayNo": 4, "periodNo": 4, "startTime": "11:00", "endTime": "12:00", "enabled": true},
+    {"id": "TS26", "dayNo": 4, "periodNo": 5, "startTime": "13:00", "endTime": "14:00", "enabled": true},
+    {"id": "TS27", "dayNo": 4, "periodNo": 6, "startTime": "14:00", "endTime": "15:00", "enabled": true},
+    {"id": "TS28", "dayNo": 4, "periodNo": 7, "startTime": "15:00", "endTime": "16:00", "enabled": true},
+    {"id": "TS29", "dayNo": 5, "periodNo": 1, "startTime": "08:00", "endTime": "09:00", "enabled": true},
+    {"id": "TS30", "dayNo": 5, "periodNo": 2, "startTime": "09:00", "endTime": "09:55", "enabled": true},
+    {"id": "TS31", "dayNo": 5, "periodNo": 3, "startTime": "10:05", "endTime": "11:00", "enabled": true},
+    {"id": "TS32", "dayNo": 5, "periodNo": 4, "startTime": "11:00", "endTime": "12:00", "enabled": true},
+    {"id": "TS33", "dayNo": 5, "periodNo": 5, "startTime": "13:00", "endTime": "14:00", "enabled": true},
+    {"id": "TS34", "dayNo": 5, "periodNo": 6, "startTime": "14:00", "endTime": "15:00", "enabled": true},
+    {"id": "TS35", "dayNo": 5, "periodNo": 7, "startTime": "15:00", "endTime": "16:00", "enabled": false}
+  ],
+  "subjects": [
+    {"id": "SUB1", "code": "MATH", "name": "Mathematiques"},
+    {"id": "SUB2", "code": "PHY", "name": "Sciences physiques"},
+    {"id": "SUB3", "code": "TECH", "name": "Technologie"},
+    {"id": "SUB4", "code": "ANG", "name": "Anglais"}
+  ],
+  "teachers": [
+    {"id": "T1", "name": "M. Exemple", "email": "t1@example.test", "subjectCode": "MATH", "dailyMaxHours": 4},
+    {"id": "T2", "name": "Mme Exemple", "email": "t2@example.test", "subjectCode": "PHY", "dailyMaxHours": null},
+    {"id": "T3", "name": "M. Exemple-Deux", "email": "t3@example.test", "subjectCode": "TECH", "dailyMaxHours": 3},
+    {"id": "T4", "name": "Mme Exemple-Deux", "email": "t4@example.test", "subjectCode": "ANG", "dailyMaxHours": null}
+  ],
+  "teacherUnavailabilities": [
+    {"teacherId": "T1", "timeSlotId": "TS8"},
+    {"teacherId": "T1", "timeSlotId": "TS15"}
+  ],
+  "classes": [
+    {"id": "C1", "name": "1AS ST 1", "level": "1AS", "stream": "TC_ST", "homeRoomId": "R1", "capacity": 40},
+    {"id": "C2", "name": "1AS ST 2", "level": "1AS", "stream": "TC_ST", "homeRoomId": "R3", "capacity": null}
+  ],
+  "curriculum": [
+    {"level": "1AS", "stream": "TC_ST", "subjectCode": "MATH", "coefficient": 3.0, "weeklyHours": 4, "requiredRoomType": null},
+    {"level": "1AS", "stream": "TC_ST", "subjectCode": "PHY", "coefficient": 2.0, "weeklyHours": 2, "requiredRoomType": "lab"},
+    {"level": "1AS", "stream": "TC_ST", "subjectCode": "TECH", "coefficient": 1.0, "weeklyHours": 2, "requiredRoomType": "computer_room"},
+    {"level": "1AS", "stream": "TC_ST", "subjectCode": "ANG", "coefficient": 1.0, "weeklyHours": 2, "requiredRoomType": null}
+  ],
+  "teachingAssignments": [
+    {"classId": "C1", "subjectCode": "MATH", "teacherId": "T1"},
+    {"classId": "C1", "subjectCode": "PHY", "teacherId": "T2"},
+    {"classId": "C1", "subjectCode": "TECH", "teacherId": "T3"},
+    {"classId": "C1", "subjectCode": "ANG", "teacherId": "T4"},
+    {"classId": "C2", "subjectCode": "MATH", "teacherId": "T1"},
+    {"classId": "C2", "subjectCode": "PHY", "teacherId": "T2"},
+    {"classId": "C2", "subjectCode": "TECH", "teacherId": "T3"},
+    {"classId": "C2", "subjectCode": "ANG", "teacherId": "T4"}
+  ]
+}
