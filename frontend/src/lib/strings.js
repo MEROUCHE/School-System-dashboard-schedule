@@ -198,7 +198,7 @@ export const strings = {
       weeklyLoad: 'Weekly load',
       weeklyLoadCaption: 'Total weekly hours across assigned classes',
       limit: (n) => `${n}h weekly limit`,
-      overLimit: 'Over the 20-hour weekly limit',
+      overLimit: 'Over the 16-hour weekly limit',
       deleteRefused:
         'This teacher cannot be deleted while assignments exist. Remove assignments first.',
     },
@@ -270,7 +270,7 @@ export const strings = {
       noStudentsFoundHint: 'Try a different name or clear the search.',
       noActiveClass: 'No active class',
       enrollAction: 'Enroll',
-      atWeeklyLimit: 'At weekly limit',
+      overWeeklyLimit: (limit) => `Over the ${limit}-hour weekly limit`,
       statusChange: 'Change status',
       statusChangeTitle: 'Change enrollment status',
       removeStudent: 'Remove enrollment',

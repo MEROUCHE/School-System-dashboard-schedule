@@ -85,7 +85,7 @@ export function AssignTeacherDialog({ open, onOpenChange, row, mutation, onSucce
       <div className="teacher-list">
         {teachers.map((teacher) => {
           const weeklyHours = teacher.weeklyHours || 0
-          const over = weeklyHours >= WEEKLY_HOURS_LIMIT
+          const over = weeklyHours > WEEKLY_HOURS_LIMIT
           return (
             <div className="teacher-row" key={teacher.id}>
               <div className="teacher-info">
@@ -96,7 +96,9 @@ export function AssignTeacherDialog({ open, onOpenChange, row, mutation, onSucce
                 </p>
               </div>
               {over ? (
-                <StatusBadge tone="warning">{strings.classes.detail.atWeeklyLimit}</StatusBadge>
+                <StatusBadge tone="warning">
+                  {strings.classes.detail.overWeeklyLimit(WEEKLY_HOURS_LIMIT)}
+                </StatusBadge>
               ) : null}
               <Button
                 variant={selected === teacher.id ? 'primary' : 'secondary'}
