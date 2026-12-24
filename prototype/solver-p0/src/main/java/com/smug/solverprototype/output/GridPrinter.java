@@ -1,23 +1,25 @@
 package com.smug.solverprototype.output;
 
 import com.smug.solverprototype.domain.Lesson;
-import com.smug.solverprototype.domain.Room;
 import com.smug.solverprototype.domain.SchoolClass;
 import com.smug.solverprototype.domain.Teacher;
 import com.smug.solverprototype.domain.TimeSlot;
 import com.smug.solverprototype.domain.TimetableSolution;
+import com.smug.solverprototype.scoring.ScoreEvaluator;
+import com.smug.solverprototype.validation.UnplacedReasonAnalyzer;
 
 import java.io.PrintStream;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 /**
- * Console output for the P0-1 prototype. Grids show whatever placement the
- * unconstrained smoke solve produced; they are not a rule-valid timetable.
+ * Console output for the P0-2 prototype.
  */
 public final class GridPrinter {
 
@@ -66,20 +68,62 @@ public final class GridPrinter {
                 + ", teacherGap=" + solution.getSolverSettings().teacherGapWeight()
                 + ", heavySubject=" + solution.getSolverSettings().heavySubjectWeight()
                 + ", subjectSpread=" + solution.getSolverSettings().subjectSpreadWeight()
+                + ", weeklyWarning=" + solution.getSolverSettings().weeklyWarningWeight()
                 + "; weeklyWarningLimit=" + solution.getSolverSettings().weeklyHoursWarningLimit()
                 + "; heavyThreshold=" + solution.getSolverSettings().heavySubjectCoefficientThreshold()
                 + "; solveTimeLimitSeconds=" + solution.getSolverSettings().solveTimeLimitSeconds());
     }
 
-    public static void printResultSummary(TimetableSolution solution, java.time.Duration elapsed, PrintStream out) {
-        long placed = solution.getLessons().stream().filter(Lesson::isPlaced).count();
-        long unplaced = solution.getLessons().size() - placed;
+    public static void printResultSummary(
+            TimetableSolution solution,
+            Duration elapsed,
+            ScoreEvaluator.ScoreReport report,
+            List<UnplacedReasonAnalyzer.UnplacedLessonReason> unplacedReasons,
+            PrintStream out
+    ) {
         out.println();
-        out.println("=== P0-1 smoke solve result (placeholder only; no Section 7.3 rules yet) ===");
-        out.println("Score: " + solution.getScore());
+        out.println("=== P0-2 rules solve result (experimental; independent validation) ===");
+        out.println("Timefold score: " + solution.getScore());
+        out.println("Independent evaluator score: " + report.totalScore()
+                + (solution.getScore() != null && report.totalScore().equals(solution.getScore())
+                ? " (MATCH)" : " (MISMATCH)"));
         out.println("Measured wall time: " + elapsed.toMillis() + " ms");
-        out.println("Placed (slot + room): " + placed + " / " + solution.getLessons().size()
-                + "; not fully placed: " + unplaced);
+        out.println("Placed (slot + room): " + report.placedLessons() + " / " + report.totalLessons()
+                + "; not fully placed: " + report.unplacedLessons());
+        out.println("Independent hard rules H-01..H-08: " + (report.hardValid() ? "PASS" : "FAIL")
+                + "; complete: " + (report.complete() ? "yes" : "no"));
+        if (!report.validation().violations().isEmpty()) {
+            for (var violation : report.validation().violations()) {
+                out.println("  VIOLATION " + violation.ruleId() + ": " + violation.message());
+            }
+        }
+        out.println("Soft measures: classGaps=" + report.measures().classGaps()
+                + ", teacherGaps=" + report.measures().teacherGaps()
+                + ", heavyEarliness=" + report.measures().heavyEarliness()
+                + ", subjectSpreadRepeats=" + report.measures().subjectSpreadRepeats()
+                + ", teachersOverWeeklyLimit=" + report.measures().teachersOverWeeklyLimit()
+                + ", weeklyWarningExcessPeriods=" + report.measures().weeklyWarningExcessPeriods());
+        out.println("Weighted soft penalties: classGaps=" + report.penalties().classGapPenalty()
+                + ", teacherGaps=" + report.penalties().teacherGapPenalty()
+                + ", heavySubject=" + report.penalties().heavySubjectPenalty()
+                + ", subjectSpread=" + report.penalties().subjectSpreadPenalty()
+                + ", weeklyWarning=" + report.penalties().weeklyWarningPenalty()
+                + ", total=" + report.penalties().totalSoftPenalty());
+        if (report.warnings().isEmpty()) {
+            out.println("Weekly-limit warnings: none");
+        } else {
+            out.println("Weekly-limit warnings: " + report.warnings().stream()
+                    .map(w -> w.teacherId() + "=" + w.scheduledPeriods() + "h (limit "
+                            + w.limit() + ", excess " + w.excess() + ")")
+                    .collect(Collectors.joining("; ")));
+        }
+        if (unplacedReasons.isEmpty()) {
+            out.println("Unplaced reasons: none");
+        } else {
+            for (UnplacedReasonAnalyzer.UnplacedLessonReason reason : unplacedReasons) {
+                out.println("  UNPLACED " + reason.lessonId() + " [" + reason.code() + "] " + reason.context());
+            }
+        }
     }
 
     public static void printTimetableGrids(TimetableSolution solution, PrintStream out) {
@@ -151,11 +195,17 @@ public final class GridPrinter {
         if (notPlaced.isEmpty()) {
             out.println("Unplaced: none");
         } else {
+            Map<String, UnplacedReasonAnalyzer.UnplacedLessonReason> reasonsById = new LinkedHashMap<>();
+            for (UnplacedReasonAnalyzer.UnplacedLessonReason reason : UnplacedReasonAnalyzer.analyze(solution)) {
+                reasonsById.put(reason.lessonId(), reason);
+            }
             List<String> labels = new ArrayList<>();
             for (Lesson lesson : notPlaced) {
                 String slot = lesson.getTimeSlot() == null ? "null" : lesson.getTimeSlot().id();
                 String room = lesson.getRoom() == null ? "null" : lesson.getRoom().id();
-                labels.add(lesson.getId() + " [slot=" + slot + ", room=" + room + "]");
+                UnplacedReasonAnalyzer.UnplacedLessonReason reason = reasonsById.get(lesson.getId());
+                String reasonText = reason == null ? "UNKNOWN" : reason.code().name();
+                labels.add(lesson.getId() + " [slot=" + slot + ", room=" + room + ", " + reasonText + "]");
             }
             out.println("Unplaced: " + String.join(", ", labels));
         }
@@ -206,6 +256,7 @@ public final class GridPrinter {
         Map<String, List<Teacher>> byTeacher = solution.getTeachers().stream()
                 .collect(Collectors.toMap(Teacher::id, t -> new ArrayList<>(List.of(t))));
         Map<String, java.util.Set<String>> classesByTeacher = new TreeMap<>();
+        // Note: only teachers that teach at least one lesson are listed below.
         for (Lesson lesson : solution.getLessons()) {
             classesByTeacher.computeIfAbsent(lesson.getTeacher().id(), k -> new java.util.HashSet<>())
                     .add(lesson.getSchoolClass().id());

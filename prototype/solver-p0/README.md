@@ -1,15 +1,17 @@
 # Solver P0 prototype (throwaway)
 
-Standalone, throwaway Timefold Solver prototype for roadmap task **P0-1**. It is
-deliberately independent of `backend/` and `frontend/`: nothing in the main
-application depends on this module, and the prototype does not touch the database
-or `V1__init.sql`.
+Standalone, throwaway Timefold Solver prototype for roadmap tasks **P0-1** and
+**P0-2**. It is deliberately independent of `backend/` and `frontend/`: nothing
+in the main application depends on this module, and the prototype does not
+touch the database or `V1__init.sql`.
 
-> **Scope: P0-1 only.** This module loads a small fictional dataset, expands it
-> into lesson occurrences, starts Timefold and returns a solution. It does **not**
-> implement the Section 7.3 timetabling rules yet. Hard constraints H-01–H-08,
-> soft rules S-01–S-05, weights, partial-solution reasons and benchmarking are
-> **P0-2**. The P0 exit gate (decision lock) is **P0-3**.
+> **Scope: P0-2 only.** The module implements experimental Section 7.3 hard
+> rules H-01..H-08 and soft rules S-01..S-05, an independent post-solve hard-rule
+> validator and score evaluator, deterministic partial-solution reasons, weight
+> experiments, and single-solve benchmarks. Weights, thresholds, hours and
+> limits are fictional experiment placeholders; they are **not** school rules.
+> The P0 exit gate (decision lock) is **P0-3** and has not been done yet.
+> Readiness checks TS-01..TS-10 and manual-edit/publish workflows remain for P5.
 
 ## Versions and toolchain
 
@@ -18,108 +20,157 @@ or `V1__init.sql`.
 | Java runtime used | Oracle JDK 25 LTS (25+37-LTS-3491) |
 | Java compile target | 21 (`maven.compiler.release=21`) |
 | Maven | 3.9.12 |
-| Timefold Solver | 2.9.0 (latest stable release on Maven Central; 2.10.0-rc-1 is a pre-release and is not used) |
+| Timefold Solver | 2.9.0 (`timefold-solver-core`; 2.10.0-rc-1 is a pre-release and is not used) |
 | Jackson databind | 2.23.1 |
 | JUnit Jupiter | 5.14.5 |
 | SLF4J Simple | 2.0.20 |
 
-The prototype compiles for Java 21 to match the backend target while running on
-the installed JDK 25.
+Spring Boot compatibility check (from Maven Central POMs, not from an app
+integration test): Timefold Solver 2.9.0 is built against
+`spring-boot-dependencies` **4.2.0** and `maven.compiler.release=21`, which
+matches the backend's Spring Boot 4.2.0 / Java 21 baseline. Its starter uses
+Spring Boot 4 modular artifacts and Jackson 3 (`tools.jackson`). See
+`REPORT.md` for the detail and the one version-alignment caveat (Jackson BOM
+3.3.0 vs Spring Boot 4.2.0's managed 3.1.8).
 
 ## Run
 
 From the repository root:
 
 ```powershell
-# Unit and smoke tests
+# Unit and integration tests (51 tests; the 20-class test solves for 20 s)
 mvn -f prototype/solver-p0/pom.xml test
 
-# Default 2-second smoke solve, classpath dataset
+# Default 2-second solve of the 2-class baseline dataset
 mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--seconds 2"
 
-# Custom dataset and time limit (1-120 seconds)
+# Built-in scenarios: two-class | four-class | twenty-class | impossible-daily-limit
+mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario four-class --seconds 10 --seed 1 --no-grid"
+mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario twenty-class --seconds 30 --seed 1 --no-grid"
+mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario impossible-daily-limit --seconds 5 --seed 1 --no-grid"
+
+# Custom dataset and 1-120 s normal solve budget
 mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--dataset path/to/dataset.json --seconds 5"
+
+# Weight experiment: classGap,teacherGap,heavySubject,subjectSpread,weeklyWarning
+mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario four-class --seconds 20 --seed 1 --weights 50,10,2,1,5 --no-grid"
+
+# Benchmark (1-600 s): one solve records first initialized/hard-valid/complete times
+# and the best score observed at each checkpoint (default 30,120,600 filtered to budget)
+mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario twenty-class --benchmark --seconds 600 --seed 1 --no-grid"
+mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario four-class --benchmark --seconds 5 --seed 1 --checkpoints 1,3,5 --no-grid"
 
 # Usage
 mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--help"
 ```
 
-On PowerShell, keep `"-Dexec.args=..."` as one quoted argument.
+On PowerShell, keep `"-Dexec.args=..."` as one quoted argument. Normal solves
+accept 1-120 s; `--benchmark` accepts 1-600 s so the 2-minute and 10-minute
+checkpoints can be observed in one uninterrupted solve.
 
-## Fictional dataset
+## Fictional datasets and scenarios
 
-`src/main/resources/dataset.json` is based on the fictional example in
-`docs/design.md` Section 11 (Lycée Exemple, academic year 2026–2027). Its note
-field states that all names, dates, coefficients, weekly hours, weights and
-thresholds are illustrative placeholders — not official school data, recommended
+All names, dates, coefficients, weekly hours, weights, thresholds and limits
+are illustrative experiment placeholders, not official school data, recommended
 defaults or school rules.
 
-| Input | Contents |
+| Scenario | Contents |
 |---|---|
-| Academic year | 2026-2027, 2026-09-06 to 2027-06-30 |
-| Classes | 2: `C1` (1AS ST 1, home room `R1`, capacity 40), `C2` (1AS ST 2, home room `R3`, capacity unlimited) |
-| Subjects | 4: `MATH`, `PHY`, `TECH`, `ANG` |
-| Curriculum (both classes) | `MATH` 4 h coeff. 3.0 (no special room), `PHY` 2 h coeff. 2.0 (`lab`), `TECH` 2 h coeff. 1.0 (`computer_room`), `ANG` 2 h coeff. 1.0 (no special room) = 10 periods per class |
-| Lesson occurrences | 20 total: 10 for `C1`, 10 for `C2` |
-| Teachers | 4: `T1` MATH (daily max 4), `T2` PHY (no limit), `T3` TECH (daily max 3), `T4` ANG (no limit) |
-| Unavailability | `T1` unavailable `TS8` (Monday P1) and `TS15` (Tuesday P1) |
-| Rooms | 4: `R1`/`R3` classroom, `R2` lab, `R4` computer_room |
-| Time slots | 35 (Sunday–Thursday × 7 periods); 34 enabled, `TS35` (Thursday P7) disabled |
-| Teaching assignments | 8 active class-subject assignments |
-| Solver settings (placeholders) | weights classGap 10, teacherGap 6, heavySubject 4, subjectSpread 3; weekly warning limit 6; heavy coefficient threshold 2.5; solve time limit 120 s |
+| `two-class` (default, `dataset.json`) | Section 11 dataset: 2 classes x 10 periods (20 lessons), 4 teachers shared across both classes, 4 rooms (1 lab, 1 computer room, 2 home rooms), 34 enabled slots of 35 (`TS35` disabled), 2 unavailability rows (T1), weights 10/6/4/3/5, weekly warning limit 6, heavy threshold 2.5, solve limit 120 s |
+| `four-class` | 4 classes x 30 periods (120 lessons), 7 subjects, 11 shared teachers (each teaches at least 2 classes), 1 shared lab, 1 shared computer room, 4 home rooms, 34 enabled slots, 2 unavailable slots per teacher (22 rows), weekly warning limit 12 |
+| `twenty-class` | 20 classes x 30 periods (600 lessons), 7 subjects, 30 shared teachers (each teaches at least 3 classes), 3 shared labs, 3 shared computer rooms, 20 home rooms, 34 enabled slots, 2 unavailable slots per teacher (60 rows), weekly warning limit 20 |
+| `impossible-daily-limit` | 2 classes x 10 periods (20 lessons); `T-MATH-1` teaches 8 MATH periods (4 per class) with a fictional daily limit of 1 over 5 teaching days, so at least 3 MATH occurrences cannot be placed without violating H-08. Fixed expected outcome: 17/20 placed, `0hard/-3medium/-4soft`, 3 unplaced `DAILY_LIMIT` reasons |
 
-**Clash-enabling overlap:** all four teachers teach both classes, and both
-classes require the single lab `R2`. The classes also share `R4` (computer room)
-and compete for rooms/time slots. This is deliberate so P0-2 can exercise real
-class, teacher and room clashes.
+`dataset.json`, `DatasetLoader` and `FictionalDatasets` still validate dataset
+integrity only; readiness checks TS-01..TS-10 are outside P0-2.
 
 ## Model
 
 - Fixed facts: `AcademicYear`, `SchoolClass`, `Subject`, `Teacher`,
   `TeacherUnavailability`, `Room`, `TimeSlot`, `TeachingAssignment`,
   `SolverSettings`.
-- Planning entity: `Lesson` — one required period occurrence. It carries class,
-  subject, teacher, coefficient, occurrence index and required room type; home
-  room is read from its class. Its planning variables are `timeSlot` and `room`,
-  each with `allowsUnassigned = true`.
-- Planning solution: `TimetableSolution` — problem facts, the lesson list and a
-  `HardMediumSoftScore`. Its `timeSlotRange` value range exposes only enabled
-  slots; all 35 slots remain as facts so later rules can inspect disabled ones.
-- `DatasetLoader` validates references and uniqueness, then expands curriculum ×
-  weekly hours into lesson occurrences. It validates dataset integrity only; it
-  does not apply Section 7.3 rules.
+- Planning entity: `Lesson` - one required period occurrence. Its single
+  planning variable is `Placement(TimeSlot, Room)`, chosen from
+  `placementRange` (all complete pairs of enabled slots and rooms). Slot and
+  room are derived views (`getTimeSlot()`, `getRoom()`); a lesson is placed
+  only when both are present.
+- **Atomic placement:** because slot and room move together, the solver never
+  searches through half-placed lessons. `Placement` still permits null
+  components so the independent validator and tests can construct the H-01
+  inconsistent states that malformed data or manual edits could introduce.
+- **Locking:** a placed lesson can be pinned (`@PlanningPin isLocked()`); the
+  solver keeps its placement. Unplaced lessons are never locked.
+- Planning solution: `TimetableSolution` - problem facts, lesson list and
+  `HardMediumSoftScore`. `solverSettings` is exposed to constraints as a
+  singleton problem-fact collection (`getSolverSettingsList()`) so soft
+  constraints can `join(SolverSettings.class)`.
+- `SolverSettings` holds the five positive weights (`classGapWeight`,
+  `teacherGapWeight`, `heavySubjectWeight`, `subjectSpreadWeight`,
+  `weeklyWarningWeight`), `weeklyHoursWarningLimit`,
+  `heavySubjectCoefficientThreshold` and `solveTimeLimitSeconds`.
+- `DatasetLoader` validates references, uniqueness (including duplicate
+  unavailability rows, which Timefold would reject as duplicate facts) and
+  limits, then expands curriculum weekly hours into lesson occurrences.
 
-## What the smoke solve actually does
+## Rules implemented (experimental)
 
-`PrototypeConstraintProvider` contains **two smoke-only placeholder constraints**
-that penalise a lesson with no time slot or no room by `1soft`. They exist only
-to make Timefold's construction heuristic fill both planning variables so the
-CLI can print a grid. They are **not school rules**, are not H-01–H-08 or
-S-01–S-05, and must be replaced in P0-2.
+`TimetableConstraintProvider` implements the rules; score levels are hard, then
+medium completeness, then weighted soft penalties. All hard penalties use one
+hard unit per violation unit. `HardRuleValidator` independently duplicates
+H-01..H-08 directly from the domain objects and never reads the Timefold score.
 
-Consequences of having no real rules:
+| ID | Constraint | Penalty / measure (provisional) |
+|---|---|---|
+| H-01 | One placement per lesson: both slot and room, or neither | 1 hard per partially placed lesson |
+| H-02 | No class clash | `count - 1` hard per class/slot |
+| H-03 | No teacher clash across all classes | `count - 1` hard per teacher/slot |
+| H-04 | No room clash | `count - 1` hard per room/slot |
+| H-05 | Enabled slots only | 1 hard per lesson in a disabled slot |
+| H-06 | Teacher unavailability | 1 hard per lesson in an unavailable slot (duplicate rows do not stack) |
+| H-07 | Required room type, otherwise class home room | 1 hard per mismatched placed lesson; capacity not checked |
+| H-08 | Teacher daily limit (blank = no limit) | `count - dailyMax` hard per teacher/day above the limit |
+| - | Completeness objective (not a publish rule) | `-1` medium per lesson that is not fully placed |
+| S-01 | Class gaps | empty periods strictly between first and last placed lesson of a class per day x `classGapWeight` |
+| S-02 | Teacher gaps | same measure per teacher per day x `teacherGapWeight` |
+| S-03 | Heavy subjects early | `(periodNo - 1)` per placed lesson whose coefficient is strictly greater than threshold x `heavySubjectWeight` |
+| S-04 | Spread subject hours | `count - 1` per class/subject/day with repeated occurrences x `subjectSpreadWeight` |
+| S-05 | Weekly limit warning | `(scheduledPeriods - limit)` when strictly above the limit x `weeklyWarningWeight`; also reported in the warning list |
 
-- The smoke solve scores `0hard/0medium/0soft` once all variables are filled.
-- With no clash/room/availability objective, every lesson is assigned to the
-  first value of each range (`TS1`, `R1`). The printed grids therefore show all
-  lessons packed into Sunday P1 / R1. This is expected and proves the toolchain
-  boots; it is **not** a feasible or meaningful timetable.
-- Timefold 2.9.0's `forEach(Lesson.class)` did not include lessons with a
-  partially unassigned variable during construction; the placeholder uses
-  `forEachIncludingUnassigned(Lesson.class)`. P0-2 must keep this in mind when
-  scoring unplaced lessons and explaining partial solutions.
+These measures, weights and thresholds are provisional P0-2 experiment choices
+for design questions Q-01..Q-03 and Q-21; P0-3 must accept or change them. They
+do not block solving or publishing (S-05 is soft and warning-only).
 
-## P0-1 result and P0-2 boundary
+## Independent scoring and unplaced reasons
 
-See [`REPORT.md`](REPORT.md) for the recorded test run, versions and grid output.
+- `ScoreEvaluator` recomputes the full hard/medium/soft score and per-criterion
+  breakdown, placed/unplaced counts and weekly warnings from the solution. Tests
+  assert exact score parity with Timefold's `SolutionManager.update(...)` and
+  with solved results.
+- `UnplacedReasonAnalyzer` explains each unplaced lesson deterministically,
+  sorted by lesson id, with a stable context string. It uses counterfactual
+  relaxations against the final partial placement in priority order:
+  `ROOM_TYPE_UNAVAILABLE` if no matching room exists; `LOCKED_CONFLICT` if
+  relaxing locked occupancy makes it placeable; `DAILY_LIMIT` if relaxing the
+  daily limit explains it; then single-factor `TEACHER_UNAVAILABLE`,
+  `ROOM_TYPE_UNAVAILABLE` (matching rooms occupied) or `CLASS_SLOT_SHORTAGE`;
+  otherwise `NO_COMMON_SLOT`. A still-placeable unplaced lesson falls back to
+  `NO_COMMON_SLOT` as a search-quality indicator. The analyzer is a P0-2
+  heuristic, not a proof of infeasibility; P0-3 should review its wording and
+  edge cases.
 
-Next, **P0-2** must add and test:
+## Tests
 
-1. Hard constraints H-01–H-08 (enabled slots, class/teacher/room clashes,
-   availability, room type/home room, daily limit) and soft rules S-01–S-05 with
-   configurable weights.
-2. A satisfiable instance with **4 classes**, then a larger instance with
-   **about 20 classes**, a deliberately **impossible** instance with unplaced
-   reasons, and a report of **score and solving time** against the 120 s target.
-3. Weight experiments and the remaining P0 prototype report items; P0-3 then
-   reviews and locks the model.
+`mvn -f prototype/solver-p0/pom.xml test` runs 51 tests:
+
+- `DatasetLoaderTest` (16): baseline dataset, loader validation and weekly weight.
+- `HardRuleValidatorTest` (11): H-01..H-08 invalid states, penalty units, partial placements.
+- `ScoreEvaluatorTest` (6): soft measures, strict limits/thresholds, weight overrides and Timefold parity.
+- `UnplacedReasonAnalyzerTest` (8): all six reason categories plus determinism/sorting and search fallback.
+- `SmokeSolveTest` (3): 2-class solve, grids, version resolution.
+- `P02SolveIntegrationTest` (7): 2-, 4- and 20-class feasibility/score parity, impossible scenario across seeds, locks, benchmark checkpoints.
+
+## Results and next step
+
+See [`REPORT.md`](REPORT.md) for the P0-2 evidence report: test results, 4-class
+and 20-class benchmark checkpoints across seeds, weight experiments, impossible
+case reasons, compatibility findings and open questions for **P0-3**.

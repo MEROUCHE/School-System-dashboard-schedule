@@ -1,11 +1,12 @@
 package com.smug.solverprototype.solver;
 
-import ai.timefold.solver.core.api.score.HardMediumSoftScore;
 import com.smug.solverprototype.VersionInfo;
 import com.smug.solverprototype.dataset.DatasetLoader;
 import com.smug.solverprototype.domain.Lesson;
 import com.smug.solverprototype.domain.TimetableSolution;
 import com.smug.solverprototype.output.GridPrinter;
+import com.smug.solverprototype.scoring.ScoreEvaluator;
+import com.smug.solverprototype.validation.UnplacedReasonAnalyzer;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -27,14 +28,21 @@ class SmokeSolveTest {
 
         SolverRunner.SolveResult result = SolverRunner.solve(problem, Duration.ofSeconds(1));
         TimetableSolution solution = result.solution();
+        ScoreEvaluator.ScoreReport report = ScoreEvaluator.evaluate(solution);
 
         assertNotNull(solution);
         assertEquals(20, solution.getLessons().size());
-        assertEquals(HardMediumSoftScore.of(0, 0, 0), solution.getScore());
+        assertEquals(0, solution.getScore().hardScore());
+        assertEquals(0, solution.getScore().mediumScore());
+        assertTrue(solution.getScore().softScore() < 0, "Real soft rules should penalise the solved draft");
+        assertEquals(solution.getScore(), report.totalScore());
+        assertTrue(report.hardValid());
+        assertTrue(report.complete());
         assertEquals(20, solution.getLessons().stream().filter(Lesson::isPlaced).count());
         assertTrue(solution.getLessons().stream().allMatch(lesson -> lesson.getTimeSlot() != null));
         assertTrue(solution.getLessons().stream().allMatch(lesson -> lesson.getRoom() != null));
         assertTrue(solution.getLessons().stream().allMatch(lesson -> lesson.getTimeSlot().enabled()));
+        assertTrue(UnplacedReasonAnalyzer.analyze(solution).isEmpty());
         assertFalse(result.elapsed().isNegative());
         assertTrue(result.elapsed().toSeconds() >= 1, "The solver should honour the one-second smoke budget");
     }
@@ -56,7 +64,7 @@ class SmokeSolveTest {
         assertTrue(output.contains("Thursday"));
         assertTrue(output.contains("P7"));
         assertEquals(2, output.split("Unplaced: none", -1).length - 1,
-                "Each class grid should report that all placeholder smoke assignments are fully placed");
+                "Each class grid should report that all lessons are fully placed");
     }
 
     @Test

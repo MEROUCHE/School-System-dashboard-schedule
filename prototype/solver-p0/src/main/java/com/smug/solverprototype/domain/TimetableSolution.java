@@ -4,10 +4,10 @@ import ai.timefold.solver.core.api.domain.solution.PlanningEntityCollectionPrope
 import ai.timefold.solver.core.api.domain.solution.PlanningScore;
 import ai.timefold.solver.core.api.domain.solution.PlanningSolution;
 import ai.timefold.solver.core.api.domain.solution.ProblemFactCollectionProperty;
-import ai.timefold.solver.core.api.domain.solution.ProblemFactProperty;
 import ai.timefold.solver.core.api.domain.valuerange.ValueRangeProvider;
 import ai.timefold.solver.core.api.score.HardMediumSoftScore;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @PlanningSolution
@@ -18,7 +18,6 @@ public class TimetableSolution {
     private AcademicYear academicYear;
 
     @ProblemFactCollectionProperty
-    @ValueRangeProvider(id = "roomRange")
     private List<Room> rooms;
 
     @ProblemFactCollectionProperty
@@ -39,7 +38,6 @@ public class TimetableSolution {
     @ProblemFactCollectionProperty
     private List<TeachingAssignment> teachingAssignments;
 
-    @ProblemFactProperty
     private SolverSettings solverSettings;
 
     @PlanningEntityCollectionProperty
@@ -125,6 +123,20 @@ public class TimetableSolution {
         return solverSettings;
     }
 
+    public void setSolverSettings(SolverSettings solverSettings) {
+        this.solverSettings = solverSettings;
+    }
+
+    /**
+     * Constraint streams read weights from SolverSettings facts. Timefold's
+     * {@code join(SolverSettings.class)} resolves a problem-fact collection, so
+     * the singleton settings object is exposed as a one-element collection.
+     */
+    @ProblemFactCollectionProperty
+    public List<SolverSettings> getSolverSettingsList() {
+        return solverSettings == null ? List.of() : List.of(solverSettings);
+    }
+
     public List<Lesson> getLessons() {
         return lessons;
     }
@@ -139,10 +151,26 @@ public class TimetableSolution {
 
     /**
      * Only enabled slots are offered to the solver. The full timeSlots fact
-     * collection is kept so later rules can still inspect disabled slots.
+     * collection is kept so validator and rules can still inspect disabled slots.
      */
-    @ValueRangeProvider(id = "timeSlotRange")
     public List<TimeSlot> getEnabledTimeSlots() {
         return timeSlots.stream().filter(TimeSlot::enabled).toList();
+    }
+
+    /**
+     * Atomic placement values: every enabled time slot combined with every room.
+     * A lesson's single placement planning variable picks one of these values or
+     * stays unassigned (null).
+     */
+    @ValueRangeProvider(id = "placementRange")
+    public List<Placement> getPlacementRange() {
+        List<TimeSlot> enabledSlots = getEnabledTimeSlots();
+        List<Placement> placements = new ArrayList<>(enabledSlots.size() * rooms.size());
+        for (TimeSlot slot : enabledSlots) {
+            for (Room room : rooms) {
+                placements.add(new Placement(slot, room));
+            }
+        }
+        return placements;
     }
 }

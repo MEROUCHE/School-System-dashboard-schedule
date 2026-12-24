@@ -125,6 +125,7 @@ class DatasetLoaderTest {
         assertEquals(6, settings.teacherGapWeight());
         assertEquals(4, settings.heavySubjectWeight());
         assertEquals(3, settings.subjectSpreadWeight());
+        assertEquals(5, settings.weeklyWarningWeight());
         assertEquals(6, settings.weeklyHoursWarningLimit());
         assertEquals(120, settings.solveTimeLimitSeconds());
         assertEquals(0, new BigDecimal("2.5").compareTo(settings.heavySubjectCoefficientThreshold()));
@@ -167,6 +168,14 @@ class DatasetLoaderTest {
     }
 
     @Test
+    void rejectsDuplicateTeacherUnavailability() {
+        assertInvalid(fromDataset(
+                        "\"timeSlotId\": \"TS15\"",
+                        "\"timeSlotId\": \"TS8\""),
+                "Duplicate unavailability for teacher T1 slot TS8");
+    }
+
+    @Test
     void rejectsMissingTeachingAssignment() {
         assertInvalid(fromDataset(
                         "    {\"classId\": \"C2\", \"subjectCode\": \"MATH\", \"teacherId\": \"T1\"},\n",
@@ -204,6 +213,14 @@ class DatasetLoaderTest {
                         "\"solveTimeLimitSeconds\": 120",
                         "\"solveTimeLimitSeconds\": 121"),
                 "between 1 and 120");
+    }
+
+    @Test
+    void rejectsNonPositiveWeeklyWarningWeight() {
+        assertInvalid(fromDataset(
+                        "\"weeklyWarningWeight\": 5",
+                        "\"weeklyWarningWeight\": 0"),
+                "weights must be positive");
     }
 
     @Test

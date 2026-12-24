@@ -11,11 +11,31 @@ public record SolverSettings(
         long teacherGapWeight,
         long heavySubjectWeight,
         long subjectSpreadWeight,
+        long weeklyWarningWeight,
         int weeklyHoursWarningLimit,
         BigDecimal heavySubjectCoefficientThreshold,
         int solveTimeLimitSeconds
 ) {
     public boolean isHeavy(BigDecimal coefficient) {
         return coefficient.compareTo(heavySubjectCoefficientThreshold) > 0;
+    }
+
+    public SolverSettings withWeights(
+            long classGapWeight,
+            long teacherGapWeight,
+            long heavySubjectWeight,
+            long subjectSpreadWeight,
+            long weeklyWarningWeight
+    ) {
+        return new SolverSettings(
+                classGapWeight,
+                teacherGapWeight,
+                heavySubjectWeight,
+                subjectSpreadWeight,
+                weeklyWarningWeight,
+                weeklyHoursWarningLimit,
+                heavySubjectCoefficientThreshold,
+                solveTimeLimitSeconds
+        );
     }
 }

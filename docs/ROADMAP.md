@@ -1,6 +1,6 @@
 # Implementation roadmap — status tracker
 
-Comparison of the design roadmap (`docs/design.md`, Section 15) with the current code on `main` at commit `f55e578`, checked on 24 December 2026. The code itself was inspected; Appendix A of the design was used as a cross-check. No application code, schema or data was changed to create or update this file.
+Comparison of the design roadmap (`docs/design.md`, Section 15) with the current code on `main` at commit `f55e578` plus the P0 prototype work on `feature/p0-2-solver-rules`, checked on 24 December 2026. The code itself was inspected; Appendix A of the design was used as a cross-check. No application code, schema or data was changed to create or update this file.
 
 ## Status values
 
@@ -10,7 +10,7 @@ Comparison of the design roadmap (`docs/design.md`, Section 15) with the current
 
 ## Current position and gates
 
-- **Global next task:** `P0-2` — implement and test Section 7.3 hard/soft rules on the P0-1 scaffold, cover 4-class and ~20-class instances plus a deliberately impossible case with unplaced reasons, and report score and solving time. Do not freeze further scheduling schema or pages before the `P0-3` decision lock.
+- **Global next task:** `P0-3` — review and lock the P0-2 constraint model, scoring hooks and decision log, resolving domain-shaping open questions (thresholds and weights may remain configurable). Do not freeze further scheduling schema or pages before the `P0-3` decision lock.
 - **Hard deployment gate:** `P1-2`, `P1-3` and `P1-4` (login, session, ADMIN guard and authentication tests) must be **Done** before any deployment or production exposure. `compose.prod.yaml` and `Caddyfile` are configuration only and have not been deployed.
 - **Sequence reality:** the current code contains partial P2–P4 work built ahead of P0 and P1. Those items stay **Partial** until the target gaps are closed; they are not counted as phase completion. See [Differences from the design](#differences-from-the-design).
 
@@ -18,7 +18,7 @@ Comparison of the design roadmap (`docs/design.md`, Section 15) with the current
 
 | Phase | Scope | Status | Tasks (Done / Partial / To do) | Depends on | Next task |
 |---|---|---|---|---|---|
-| **P0** | Solver prototype and decision lock | Partial | 1 / 0 / 2 | — | `P0-2` |
+| **P0** | Solver prototype and decision lock | Partial | 2 / 0 / 1 | — | `P0-3` |
 | **P1** | Platform and access | Partial | 1 / 2 / 4 | P0 | `P1-2` (login backend) — deployment blocker |
 | **P2** | Academic setup | Partial | 2 / 2 / 3 | P1; P0 for settings shape | `P2-6` (time slots) |
 | **P3** | Curriculum and staffing | Partial | 3 / 1 / 4 | P2 | `P3-2` (year-scoped curriculum) |
@@ -31,7 +31,7 @@ Comparison of the design roadmap (`docs/design.md`, Section 15) with the current
 | **L2** | Teacher/student access (Later) | To do | 0 / 0 / 2 | P8; permission design | `L2-1` |
 | **L3** | Half groups (Later) | To do | 0 / 0 / 1 | P8; V1 timetabling model stable | `L3-1` |
 | **L4** | 4-hour lab blocks (Later) | To do | 0 / 0 / 1 | P8; L3 or an agreed block model | `L4-1` |
-| | **V1 subtotal (P0–P8)** | | **9 / 7 / 38** | | `P0-2` |
+| | **V1 subtotal (P0–P8)** | | **10 / 7 / 37** | | `P0-3` |
 | | **Later subtotal (L1–L4)** | | **0 / 0 / 6** | | after P8 |
 
 Next task per phase is the first unfinished task in dependency order once that phase's prerequisites are satisfied. `Done` means the design's exit-gate evidence exists; it is not a judgement that the code is complete for future phases.
@@ -40,16 +40,16 @@ Next task per phase is the first unfinished task in dependency order once that p
 
 ## P0 · Solver prototype and decision lock
 
-- **Phase status:** Partial — 1 Done / 0 Partial / 2 To do
+- **Phase status:** Partial — 2 Done / 0 Partial / 1 To do
 - **Depends on:** none
-- **Next task:** `P0-2`
+- **Next task:** `P0-3`
 - **Exit gate:** a full instance and a deliberately impossible instance both behave correctly; the team accepts the constraint model and scoring hooks before production scheduling work starts.
 
 | Status | ID | Task | Depends on | Notes / evidence |
 |---|---|---|---|---|
-| Done | `P0-1` | Build the throwaway Timefold prototype scaffold with a small fictional dataset (2–3 classes, curriculum, teachers, unavailability, rooms, enabled slots) and a domain model ready for Section 7.3 | — | Standalone `prototype/solver-p0/` Maven project, independent of the app: Timefold Solver 2.9.0, Java 21 compile target on JDK 25, fictional Section 11 dataset (2 classes, 4 teachers, 20 lesson occurrences, shared teachers and one shared lab), 17 tests pass, 2 s CLI smoke run 20/20 placed in 2169 ms. **No Section 7.3 rule is enforced yet** (smoke-only placeholder constraints); see `prototype/solver-p0/README.md` and `REPORT.md`. Branch `feature/p0-1-solver-prototype`, not committed. |
-| To do | `P0-2` | Implement hard constraints H-01–H-08 and soft rules S-01–S-05; experiment with weights; produce partial-solution reasons; benchmark within the 120 s target | `P0-1` | Unblocked by P0-1. Must cover 4 classes, about 20 classes, and a deliberately impossible case with stable unplaced reasons; report score and solving time within the 120 s target. Use `forEachIncludingUnassigned` for unplaced lessons. |
-| To do | `P0-3` | Review and lock the constraint model, scoring hooks and decision log; resolve domain-shaping open questions (thresholds and weights may remain configurable) | `P0-2` | Design exit gate for P0; unblocks solver settings shape (`P2-7`, `P3-8`) and production scheduling work (`P5`). |
+| Done | `P0-1` | Build the throwaway Timefold prototype scaffold with a small fictional dataset (2–3 classes, curriculum, teachers, unavailability, rooms, enabled slots) and a domain model ready for Section 7.3 | — | Standalone `prototype/solver-p0/` Maven project, independent of the app: Timefold Solver 2.9.0, Java 21 compile target on JDK 25, fictional Section 11 dataset (2 classes, 4 teachers, 20 lesson occurrences, shared teachers and one shared lab), 17 tests pass, 2 s CLI smoke run 20/20 placed in 2169 ms. No Section 7.3 rule in P0-1 (smoke-only placeholders); see `prototype/solver-p0/README.md` and `REPORT.md`. Committed as `ced0e3b` on `feature/p0-1-solver-prototype`, not pushed. |
+| Done | `P0-2` | Implement hard constraints H-01–H-08 and soft rules S-01–S-05; experiment with weights; produce partial-solution reasons; benchmark within the 120 s target | `P0-1` | Branch `feature/p0-2-solver-rules` (not pushed), changes confined to `prototype/solver-p0/` plus docs. Experimental rules with atomic `Placement` model, locks and weights from `SolverSettings`; independent `HardRuleValidator`/`ScoreEvaluator` match Timefold score; deterministic reasons cover all six categories. 51 tests pass (`clean test`). 4-class (120 lessons, 30 h/class): complete in 913 ms, score `0hard/0medium/-342soft`, hard PASS. 20-class (600 lessons, 30 h/class), seeds 1–3 for 600 s: first complete in 12.3–23.4 s; scores `-2694..-2711` at 30 s, `-2608..-2628` at 120 s, `-2320..-2349` at 600 s; 600/600 placed, hard PASS, evaluator MATCH. Impossible daily-limit scenario: 17/20 placed, `0hard/-3medium/-4soft`, 3 stable `DAILY_LIMIT` reasons across seeds. Weight experiments: 4 profiles change score and measure mix. Timefold 2.9.0 starter resolved and compiled in a temp Spring Boot 4.2.0 / Java 21 project. See `prototype/solver-p0/README.md` and `REPORT.md`. |
+| To do | `P0-3` | Review and lock the constraint model, scoring hooks and decision log; resolve domain-shaping open questions (thresholds and weights may remain configurable) | `P0-2` | Design exit gate for P0; unblocks solver settings shape (`P2-7`, `P3-8`) and production scheduling work (`P5`). Inputs from P0-2 to review: atomic `Placement` variable, medium completeness level, provisional S-01–S-05 formulas, added `weeklyWarningWeight` placeholder, unplaced-reason heuristic, whether the 10-minute benchmark changes the 120 s target, and backend Timefold starter/Jackson alignment. |
 
 ---
 
@@ -252,7 +252,7 @@ Next task per phase is the first unfinished task in dependency order once that p
 These are the material differences between the design roadmap (`docs/design.md` Section 15 and Appendix A) and the current code, as of commit `f55e578`.
 
 1. **The code was built in a different order from the design's critical path.** The design orders P0 → P1 → P2 → P3 → P5 → P6 → P7 → P8 and deliberately puts the solver prototype first “before pages and schema are frozen”. The current code has partial P2–P4 (academic setup, curriculum, staffing, enrollment) but nothing from P0 and none of P1's authentication work. The prototype and decision lock are therefore the next task, not a later refinement.
-2. **P0 is only scaffolded.** `P0-1` adds a throwaway standalone prototype under `prototype/solver-p0/` (scaffold, fictional dataset, domain model, loader, smoke boot and tests). The main app still has no Timefold dependency; no Section 7.3 rule, weight experiment, partial-solution reason, 120 s benchmark, final prototype report or decision-log update exists yet (`P0-2`/`P0-3`).
+2. **P0 rules exist only in the throwaway prototype; the decision lock is pending.** `P0-1` and `P0-2` add a standalone prototype under `prototype/solver-p0/` (scaffold, fictional 2/4/20-class and impossible datasets, atomic `Placement` model, experimental H-01–H-08 and S-01–S-05, independent validator/evaluator, unplaced-reason analyzer, weight experiments and multi-seed benchmarks). The main app still has no Timefold dependency and no scheduling schema/API/page; the formulas, weights, medium completeness level, fifth soft weight and reason heuristic are provisional until `P0-3` accepts or changes them.
 3. **P1 access work is entirely missing; platform plumbing is partial.**
    - No Spring Security dependency, `app_user` table, environment-seeded Administrator, session/CSRF handling, login/logout endpoint, `/login` route or route guard.
    - No health endpoint (no actuator dependency).
@@ -271,7 +271,7 @@ These are the material differences between the design roadmap (`docs/design.md` 
    - Delete restrictions rely on database foreign-key failures mapped to a generic 409 message, not the target's exact reason text or target-specific rules.
 5. **Some schema objects exist ahead of their roadmap phase.** `V1__init.sql` already defines `timetables` (including the `no_overlapping_published` exclusion constraint), `time_slots`, `lessons`, `teacher_availability`, `subject_room_requirements`, `terms`, `assessments` and `grades`, with no services, APIs or pages. These are not evidence that P5, P6, P7 or L1 are done. `teacher_availability` uses a boolean `available` shape that the target supersedes with unavailable-slot rows; `subject_room_requirements` is superseded by curriculum `required_room_type`; `terms`/`assessments`/`grades` remain Later.
 6. **Operational artefacts are ahead of P8.** `compose.prod.yaml`, `Caddyfile` and the backup/restore scripts already exist. Production deployment remains blocked until login is Done and verified; the README already warns not to start the production stack. Backup/restore scripts exist, but the P8-5 drill evidence does not.
-7. **Open questions can change task outputs.** Q-01–Q-22 and assumptions AS-01–AS-12 in Section 17 of the design remain unresolved. In particular, room types (Q-09), weekly-hours limit (Q-01), scoring weights and heavy-subject threshold (Q-02, Q-03, Q-21), curriculum delete rules (Q-07) and year-selector empty state (Q-17) affect P2/P3/P5. The roadmap records these as dependencies; it does not promote any provisional assumption or current-code constant into a school rule.
+7. **Open questions can change task outputs.** Q-01–Q-22 and assumptions AS-01–AS-12 in Section 17 of the design remain unresolved. In particular, room types (Q-09), weekly-hours limit (Q-01), scoring weights and heavy-subject threshold (Q-02, Q-03, Q-21), curriculum delete rules (Q-07) and year-selector empty state (Q-17) affect P2/P3/P5. The roadmap records these as dependencies; it does not promote any provisional assumption or current-code constant into a school rule. P0-2's S-01–S-05 measures, all numeric weights/thresholds (including the added `weeklyWarningWeight` placeholder and the 12/20 scenario weekly limits) and the six-category reason analyzer are explicitly fictional experiment placeholders for `P0-3`, not defaults or school rules.
 
 ---
 
@@ -291,3 +291,4 @@ After each finished task:
 |---|---|---|
 | 2026-12-24 | Initial comparison of the design roadmap with the current code; created this tracker. | `main` at `f55e578`; `docs/design.md` Section 15 and Appendix A; direct inspection of backend, frontend, migrations and tests. |
 | 2026-12-24 | Completed `P0-1` (scaffold/dataset/model/smoke boot only); P0 now 1 Done / 0 Partial / 2 To do, V1 subtotal 9 / 7 / 38; next task `P0-2`. | Branch `feature/p0-1-solver-prototype`; `mvn -f prototype/solver-p0/pom.xml clean test` 17/17 pass; 2 s CLI smoke run; `prototype/solver-p0/README.md` and `REPORT.md`. No app, schema, DB or compose changes. |
+| 2026-12-24 | Completed `P0-2` (experimental rules, independent validation, reasons, weight experiments, 4-class and multi-seed 20-class benchmarks, Spring Boot compatibility finding); P0 now 2 Done / 0 Partial / 1 To do, V1 subtotal 10 / 7 / 37; next task `P0-3`. | Branch `feature/p0-2-solver-rules`; `mvn -f prototype/solver-p0/pom.xml clean test` 51/51 pass; 4-class 120/120 at 5 s, score `0hard/0medium/-342soft`; 20-class seeds 1–3 at 600 s: 600/600 placed, complete at 12.3–23.4 s, scores `-2694..-2711` (30 s), `-2608..-2628` (120 s), `-2320..-2349` (600 s); impossible 17/20 with 3 `DAILY_LIMIT` reasons; temp Spring Boot 4.2.0 / Java 21 project compiled with Timefold starter 2.9.0. Evidence in `prototype/solver-p0/README.md` and `REPORT.md`. No backend, frontend, schema, DB or compose changes; not pushed. |

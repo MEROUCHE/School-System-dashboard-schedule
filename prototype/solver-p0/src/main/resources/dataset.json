@@ -1,6 +1,6 @@
 {
   "scenario": "Fictional P0-1 prototype dataset - Lycee Exemple, academic year 2026-2027",
-  "note": "All names, dates, codes, coefficients, weekly hours, weights and thresholds are fictional illustrative placeholders from docs/design.md section 11. They are not official school data, recommended defaults or school rules. P0-1 loads the dataset and domain model only; Section 7.3 rules are implemented in P0-2.",
+  "note": "All names, dates, codes, coefficients, weekly hours, weights and thresholds are fictional illustrative placeholders from docs/design.md section 11. They are not official school data, recommended defaults or school rules. P0-2 implements experimental Section 7.3 hard/soft constraints; open formulas and weights remain provisional for P0-3.",
   "academicYear": {
     "label": "2026-2027",
     "startDate": "2026-09-06",
@@ -11,6 +11,7 @@
     "teacherGapWeight": 6,
     "heavySubjectWeight": 4,
     "subjectSpreadWeight": 3,
+    "weeklyWarningWeight": 5,
     "weeklyHoursWarningLimit": 6,
     "heavySubjectCoefficientThreshold": 2.5,
     "solveTimeLimitSeconds": 120

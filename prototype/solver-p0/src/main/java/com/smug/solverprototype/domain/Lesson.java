@@ -1,15 +1,20 @@
 package com.smug.solverprototype.domain;
 
 import ai.timefold.solver.core.api.domain.entity.PlanningEntity;
+import ai.timefold.solver.core.api.domain.entity.PlanningPin;
 import ai.timefold.solver.core.api.domain.variable.PlanningVariable;
 
 import java.math.BigDecimal;
 
 /**
  * One required lesson occurrence (curriculum weekly hours expanded per class).
- * A lesson is either unplaced (both planning variables null) or placed in one
- * enabled time slot and one room. The Section 7.3 hard and soft rules are
- * intentionally not implemented in P0-1.
+ *
+ * <p>A lesson is either unplaced ({@code placement == null}) or has exactly one
+ * complete placement (one enabled time slot and one room). Slot and room are
+ * kept as one planning variable so every solver move assigns or unassigns both
+ * together; the independent hard-rule validator still verifies H-01 directly.
+ * A placed lesson may be locked (pinned), in which case the solver must keep
+ * its placement.
  */
 @PlanningEntity
 public class Lesson {
@@ -21,12 +26,10 @@ public class Lesson {
     private BigDecimal coefficient;
     private int occurrenceIndex;
     private String requiredRoomType;
+    private boolean locked;
 
-    @PlanningVariable(valueRangeProviderRefs = "timeSlotRange", allowsUnassigned = true)
-    private TimeSlot timeSlot;
-
-    @PlanningVariable(valueRangeProviderRefs = "roomRange", allowsUnassigned = true)
-    private Room room;
+    @PlanningVariable(valueRangeProviderRefs = "placementRange", allowsUnassigned = true)
+    private Placement placement;
 
     public Lesson() {
         // Required by Timefold.
@@ -48,6 +51,7 @@ public class Lesson {
         this.coefficient = coefficient;
         this.occurrenceIndex = occurrenceIndex;
         this.requiredRoomType = requiredRoomType;
+        this.locked = false;
     }
 
     public String getId() {
@@ -82,23 +86,59 @@ public class Lesson {
         return schoolClass.homeRoom();
     }
 
-    public TimeSlot getTimeSlot() {
-        return timeSlot;
+    public Placement getPlacement() {
+        return placement;
     }
 
-    public void setTimeSlot(TimeSlot timeSlot) {
-        this.timeSlot = timeSlot;
+    public void setPlacement(Placement placement) {
+        this.placement = placement;
+    }
+
+    public TimeSlot getTimeSlot() {
+        return placement == null ? null : placement.timeSlot();
     }
 
     public Room getRoom() {
-        return room;
-    }
-
-    public void setRoom(Room room) {
-        this.room = room;
+        return placement == null ? null : placement.room();
     }
 
     public boolean isPlaced() {
-        return timeSlot != null && room != null;
+        return placement != null && placement.isComplete();
+    }
+
+    public boolean isPartiallyPlaced() {
+        return placement != null && !placement.isComplete();
+    }
+
+    public void placeAt(TimeSlot timeSlot, Room room) {
+        if (timeSlot == null || room == null) {
+            throw new IllegalArgumentException("A placement requires both a time slot and a room");
+        }
+        this.placement = new Placement(timeSlot, room);
+    }
+
+    public void unplace() {
+        this.placement = null;
+    }
+
+    @PlanningPin
+    public boolean isLocked() {
+        return locked;
+    }
+
+    public void setLocked(boolean locked) {
+        this.locked = locked;
+    }
+
+    /**
+     * Places and locks the lesson. Used for pre-placed locked lessons in the
+     * prototype fixtures; invalid locked placements are reported by H-01..H-08.
+     */
+    public void lockAt(TimeSlot timeSlot, Room room) {
+        if (timeSlot == null || room == null) {
+            throw new IllegalArgumentException("A locked lesson must be placed in both a time slot and a room");
+        }
+        placeAt(timeSlot, room);
+        this.locked = true;
     }
 }

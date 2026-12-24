@@ -149,7 +149,8 @@ public final class DatasetLoader {
             throw new DatasetException("solverSettings is required");
         }
         if (dto.classGapWeight() <= 0 || dto.teacherGapWeight() <= 0
-                || dto.heavySubjectWeight() <= 0 || dto.subjectSpreadWeight() <= 0) {
+                || dto.heavySubjectWeight() <= 0 || dto.subjectSpreadWeight() <= 0
+                || dto.weeklyWarningWeight() <= 0) {
             throw new DatasetException("solverSettings weights must be positive");
         }
         if (dto.weeklyHoursWarningLimit() <= 0) {
@@ -167,6 +168,7 @@ public final class DatasetLoader {
                 dto.teacherGapWeight(),
                 dto.heavySubjectWeight(),
                 dto.subjectSpreadWeight(),
+                dto.weeklyWarningWeight(),
                 dto.weeklyHoursWarningLimit(),
                 dto.heavySubjectCoefficientThreshold(),
                 dto.solveTimeLimitSeconds()
@@ -467,6 +469,7 @@ public final class DatasetLoader {
             long teacherGapWeight,
             long heavySubjectWeight,
             long subjectSpreadWeight,
+            long weeklyWarningWeight,
             int weeklyHoursWarningLimit,
             BigDecimal heavySubjectCoefficientThreshold,
             int solveTimeLimitSeconds
