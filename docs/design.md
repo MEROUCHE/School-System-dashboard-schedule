@@ -46,11 +46,11 @@ Users in V1 are limited to one **Administrator** role. Teachers and students rec
 |---|---|---|
 | Identity | Single Administrator account seeded from environment configuration; login, session, logout. | Teacher and student access. |
 | Academic setup | Academic years, levels, streams, subjects, rooms, weekly time slots, enabled/disabled slots. | Additional reference-data extensions as needed. |
-| Curriculum | Curriculum entry per academic year, level, stream and subject with coefficient and weekly hours; lab hours are part of weekly hours. | — |
-| Staffing | Teachers (one subject each), optional hard daily hour limit, unavailability, teaching assignments, derived class staffing and teacher load. | — |
+| Curriculum | Curriculum entry per academic year, level, stream and subject with coefficient and weekly hours; lab hours are part of weekly hours; Sport is 2 periods per class per week and class totals are never padded. | — |
+| Staffing | Teachers (one subject each), optional hard daily hour limit, optional per-teacher weekly overtime override, unavailability, teaching assignments, derived class staffing, teacher load and subject-shortage reporting. | — |
 | Students and enrollment | Students, class enrollment, four enrollment statuses, DB-enforced single active enrollment per student per year, derived active class. | — |
 | Timetabling | Full timetable draft generation with Timefold, hard/soft rules, saved scores, partial drafts with reasons, manual edits, locking, publishing, replacement and archiving. | Half groups; 4-hour lab blocks. |
-| Overview | Simple, year-scoped operational overview, readiness alerts, timetable status and warnings. | Richer analytics/reporting as agreed. |
+| Overview | Simple, year-scoped operational overview, readiness alerts, staffing/limit alerts, timetable status and score summary. | Richer analytics/reporting as agreed. |
 | Grades | Not in V1. | Terms, assessments and grades. |
 | Absences | Basic absence record per student per lesson, as the last V1 phase. | Attendance analytics/rules if agreed. |
 | Access model | One Administrator. | Teacher and student users with scoped permissions. |
@@ -86,14 +86,14 @@ The same names are used in pages, workflows, rules, tables and diagrams.
 | Student | A person who can be enrolled in classes across academic years. | V1 |
 | Enrollment | The link between a student, a class and an academic year, carrying a status. | V1 |
 | Active class | The class of a student's ACTIVE enrollment in a given academic year; otherwise none. | V1 |
-| Teacher | A staff member with exactly one subject specialty, optional daily hour limit and unavailability slots. | V1 |
+| Teacher | A staff member with exactly one subject specialty, optional daily hour limit, optional approved weekly overtime override and unavailability slots. | V1 |
 | Teaching assignment | The active link between one teacher, one class and one subject. | V1 |
 | Lesson occurrence | One required period of a class-subject pair in a timetable; all weekly hours of a curriculum entry produce lesson occurrences. | V1 |
 | Timetable | A year-scoped weekly plan with validity dates and a lifecycle status, containing all lesson occurrences for the year's classes. | V1 |
 | Draft / Published / Archived | The three timetable lifecycle states. | V1 |
 | Locked lesson | A placed lesson in a draft that the solver and manual move operation must not move until unlocked. | V1 |
 | Unplaced lesson | A lesson occurrence in a draft with no time slot/room and a reason. | V1 |
-| Score | The saved soft-rule evaluation and warnings for a timetable. | V1 |
+| Score | The saved soft-rule evaluation and settings snapshot for a timetable. | V1 |
 | Absence | A record that a student was absent from a specific lesson occurrence on a specific date. | V1 (last phase) |
 | Grade | An assessment result for an enrollment. | Later |
 
@@ -102,7 +102,7 @@ The same names are used in pages, workflows, rules, tables and diagrams.
 | ID | Decision |
 |---|---|
 | D01 | V1 has one Administrator account, created from environment configuration at initial startup. There is no self-registration. |
-| D02 | The weekly teaching-hour limit is one **global, configurable soft warning**. Exceeding it is allowed, reported and penalised; it never blocks solving or publishing. Its numeric value is not confirmed. |
+| D02 | The weekly teaching-hour limit is a **global, configurable hard rule**, default **16 periods per week**. Each teacher may have an optional per-teacher `max_hours_per_week` override for approved overtime (1–35; blank uses the global limit). A timetable must never place a teacher above the effective limit (H-09); exceeding it is never a soft warning. When teacher capacity is insufficient, readiness reports each short subject and the number of periods that cannot be placed. |
 | D03 | The daily hour limit is **per teacher** and **hard** when set. Blank means no daily limit. |
 | D04 | A subject is **heavy** for a curriculum entry when that entry's coefficient is above a configurable threshold. The threshold value is not confirmed. |
 | D05 | Every class needs a home room before solving. A lesson uses the home room unless its curriculum entry requires a special room type, in which case a matching room is used. |
@@ -114,6 +114,7 @@ The same names are used in pages, workflows, rules, tables and diagrams.
 | D11 | Timetables are Draft, Published or Archived. Editing a published timetable creates a new draft; publishing the replacement ends and archives the old one. A locked lesson must be unlocked before it can be moved. |
 | D12 | V1 is in English, with externalised text, locale-aware formatting and layout prepared for French and Arabic (RTL) later. |
 | D13 | Lab hours are included in `weekly_hours`; V1 has no separate lab-hour quantity and no 4-hour lab blocks. |
+| D14 | Sport is **2 periods per class per week**. A class's weekly total is the sum of its curriculum entries (for example 28 periods in the fictional P0-2 heavy-load scenarios, with Sport 2h); other subjects are never padded to keep a 30-period total. |
 
 ## 2. System actors
 
@@ -177,12 +178,12 @@ flowchart TB
 |---|---|
 | Identity and access | Administrator bootstrap from environment, password hashing, login/logout, session and CSRF protection, role guard, 401/403 responses. |
 | Academic setup | Academic years, levels, streams, subjects, rooms, time slots and solver settings; referential checks. |
-| Curriculum and staffing | Curriculum entries per year/level/stream, required room type, teachers, unavailability, teaching assignments, derived staffing coverage and teacher loads. |
+| Curriculum and staffing | Curriculum entries per year/level/stream, required room type, teachers, weekly overtime overrides, unavailability, teaching assignments, derived staffing coverage, teacher loads and per-subject shortage diagnostics under the hard weekly limit. |
 | People and enrollment | Students, enrollment lifecycle, capacity checks, single-active-enrollment invariant, active class and class roster views. |
 | Scheduling | Timetable lifecycle, validity dates, lesson occurrences, readiness checks, manual edits, locking, scoring, publishing, replacement and archiving. |
-| Solver adapter | Converts a draft's inputs into a Timefold problem, runs with a hard time budget, returns placements, unplaced lessons with reasons, soft-rule measures and warnings. |
+| Solver adapter | Converts a draft's inputs into a Timefold problem, runs with a hard time budget, returns placements, unplaced lessons with reasons, soft-rule measures and H-09/staffing diagnostics. |
 | Absences | Per-lesson absence records and validation against eligible timetables, lessons, dates and enrollments. |
-| Overview | Read-only, year-scoped aggregates: counts, staffing coverage, timetable status, readiness alerts and warnings. |
+| Overview | Read-only, year-scoped aggregates: counts, staffing coverage, timetable status, readiness alerts and staffing/limit shortage alerts. |
 | Shared kernel | Input validation, error envelope, pagination, date handling, i18n message keys, auditing timestamps and transaction helpers. |
 
 ### 3.4 Frontend module responsibilities
@@ -288,7 +289,7 @@ All pages are in **English in V1**. Text is loaded from message resources so Fre
 | Item | Detail |
 |---|---|
 | Purpose | Give a simple, year-scoped operational snapshot and expose readiness problems before timetabling. |
-| Key elements | Academic-year selector; KPI tiles for active students, teachers, classes and staffing coverage (staffed curriculum subjects / required subjects); timetable status card for the year (current published timetable, open drafts, validity, full/partial state, unplaced count, score summary); warnings card (weekly-limit warnings); readiness alerts (classes without home room, curriculum entries without teacher, missing curriculum, stale drafts); quick links to affected pages. |
+| Key elements | Academic-year selector; KPI tiles for active students, teachers, classes and staffing coverage (staffed curriculum subjects / required subjects); timetable status card for the year (current published timetable, open drafts, validity, full/partial state, unplaced count, score summary); staffing card (subjects short of teacher capacity under the hard weekly limit, with shortage periods); readiness alerts (classes without home room, curriculum entries without teacher, missing curriculum, stale drafts, teachers assigned above their effective weekly limit); quick links to affected pages. |
 | Functions | Change academic year; open a class, student filter, curriculum, staffing item, draft or published timetable; refresh data after mutations elsewhere. |
 | Access | Administrator · V1. |
 
@@ -305,9 +306,9 @@ All pages are in **English in V1**. Text is loaded from message resources so Fre
 
 | Item | Detail |
 |---|---|
-| Purpose | Maintain teachers, their specialty, daily limit, unavailability and teaching load. |
-| Key elements | Search; filter by subject; year selector for load statistics; table with name, email, subject, daily hour limit (or “No limit”), weekly hours, classes taught; Add/Edit teacher dialog; teacher detail drawer with current-year teaching assignments and a Sunday–Thursday × 7-period unavailability grid. |
-| Functions | Create, edit and delete a teacher when no assignment exists; set or clear the daily limit (1–7, blank = no limit); mark/unmark unavailable time slots; view derived weekly hours and classes count for the selected academic year; open the affected class. Subject change is refused while the teacher has an assignment for the current subject. |
+| Purpose | Maintain teachers, their specialty, daily limit, weekly overtime override, unavailability and teaching load. |
+| Key elements | Search; filter by subject; year selector for load statistics; table with name, email, subject, daily hour limit (or “No limit”), weekly overtime override (or “Global limit”), effective weekly limit, derived weekly hours against that limit, classes taught; Add/Edit teacher dialog; teacher detail drawer with current-year teaching assignments and a Sunday–Thursday × 7-period unavailability grid. |
+| Functions | Create, edit and delete a teacher when no assignment exists; set or clear the daily limit (1–7, blank = no limit); set or clear the approved per-teacher weekly overtime override (1–35, blank = global hard limit, default 16); mark/unmark unavailable time slots; view derived weekly hours, effective weekly limit and classes count for the selected academic year; show an H-09 overload marker when derived weekly hours exceed the effective limit; open the affected class. Subject change is refused while the teacher has an assignment for the current subject. |
 | Access | Administrator · V1. |
 
 #### P05 · Classes — `/classes` — V1
@@ -324,7 +325,7 @@ All pages are in **English in V1**. Text is loaded from message resources so Fre
 | Item | Detail |
 |---|---|
 | Purpose | Operate one class: overview, active roster, enrollment changes and staffing. |
-| Key elements | Header with class name, year, level, stream and back link; Enroll student action; capacity indicator (blank capacity shows “Unlimited”); tabs Overview, Students and Staffing. **Overview:** home room, capacity, active-student count, staffing summary and missing-subject count. **Students:** active roster with student name, birth date and Status change / Remove actions. **Staffing:** one row per curriculum entry with subject, coefficient, weekly hours, required room type, assigned teacher or “No teacher”, and Assign/Change teacher / Remove teacher actions. |
+| Key elements | Header with class name, year, level, stream and back link; Enroll student action; capacity indicator (blank capacity shows “Unlimited”); tabs Overview, Students and Staffing. **Overview:** home room, capacity, active-student count, staffing summary, missing-subject count and subject-shortage alert when teacher capacity is below required periods under the hard weekly limit. **Students:** active roster with student name, birth date and Status change / Remove actions. **Staffing:** one row per curriculum entry with subject, coefficient, weekly hours, required room type, assigned teacher or “No teacher”, and Assign/Change teacher / Remove teacher actions. |
 | Functions | Open Enroll student dialog (P06a); change enrollment status (ACTIVE, PASSED, REPEATED, LEFT); remove an enrollment; assign, change or remove a teacher for a curriculum subject. Mutations refresh the roster, staffing, coverage, teacher loads, student active class and Overview data. |
 | Access | Administrator · V1. |
 
@@ -333,7 +334,7 @@ All pages are in **English in V1**. Text is loaded from message resources so Fre
 | P06a · Enroll student | Search students by name; each result shows the student's active class in the selected year or “No active class”. Enroll is disabled when the student already has an active enrollment in the year or the class has a finite capacity that is full. When capacity is blank, the class is never treated as full. On submit, creates an ACTIVE enrollment and shows the new row with its enrollment identifier internally; errors such as a race or capacity change are shown inline and the list refreshes. |
 | P06b · Status change | Select one of ACTIVE, PASSED, REPEATED, LEFT; save. Making a student ACTIVE again re-checks class capacity and the single-active-enrollment rule. |
 | P06c · Remove enrollment | Confirm deletion. If absences reference the enrollment, deletion is blocked and the message suggests a status change instead. |
-| P06d · Assign/Change teacher | Lists teachers specialised in the selected subject with their weekly hours and classes count in the selected year, plus the effect of adding this class's weekly hours. Blank daily limit is shown as “No limit”. Saves a teaching assignment or replaces the teacher through a new assignment version. |
+| P06d · Assign/Change teacher | Lists teachers specialised in the selected subject with their derived weekly hours, effective hard weekly limit (global limit or approved per-teacher override), remaining capacity and classes count in the selected year, plus the effect of adding this class's weekly hours. Blank daily limit is shown as “No limit”. A candidate whose projected load would exceed the effective weekly limit is flagged as an H-09 overload; the dialog states which subject would be short and by how many periods, and the Administrator can set an approved weekly override on the teacher first. Saves a teaching assignment or replaces the teacher through a new assignment version. |
 
 #### P07 · Timetables — `/timetables` — V1
 
@@ -349,7 +350,7 @@ All pages are in **English in V1**. Text is loaded from message resources so Fre
 | Item | Detail |
 |---|---|
 | Purpose | Generate, inspect, adjust and publish one timetable, or inspect its published/archived history. |
-| Key elements | Header with name, academic year, status badge and validity dates. **Draft:** Generate button; editable name/validity dates; view switcher By class / By teacher / By room; weekly grid Sunday–Thursday × 7 periods; lesson cards showing subject, class, teacher, room and lock icon; Unplaced lessons panel with reason; Score and warnings panel; Publish and Delete draft actions. **Published / Archived:** read-only grid, validity banner, score, unplaced count (must be zero for Published), and for Published the “Edit as new draft” action. |
+| Key elements | Header with name, academic year, status badge and validity dates. **Draft:** Generate button; editable name/validity dates; view switcher By class / By teacher / By room; weekly grid Sunday–Thursday × 7 periods; lesson cards showing subject, class, teacher, room and lock icon; Unplaced lessons panel with reason; Score panel; Staffing check panel (subjects short under the H-09 hard weekly limit) and Teacher weekly load panel; Publish and Delete draft actions. **Published / Archived:** read-only grid, validity banner, score, unplaced count (must be zero for Published), and for Published the “Edit as new draft” action. |
 | Functions | Save draft details; run generation (up to 120 s) with visible running state and edit lock; move or place an unlocked lesson in a compatible slot/room; lock/unlock a placed lesson; re-run generation; refresh a stale draft; publish a complete valid draft, confirming replacement when required; delete a draft; derive a new draft from a published timetable. |
 | Access | Administrator · V1. |
 
@@ -401,15 +402,15 @@ All pages in this table are **Administrator, V1**. Each lists records, supports 
 | Item | Detail |
 |---|---|
 | Purpose | Configure the global inputs for solving and scoring. |
-| Key elements | Weights for class gaps, teacher gaps, heavy-subject earliness and subject spread; weekly hours warning limit (global soft limit); heavy-subject coefficient threshold; solve time limit (1–120 seconds, default target 120). Current values and a note that changes apply to subsequent solves and recalculations. |
-| Functions | Validate all values as positive; reject missing or invalid settings; save as one configuration record. Missing required settings block solving with a readiness error. Saving settings does not retroactively change published or archived scores. |
+| Key elements | Weights for class gaps, teacher gaps, heavy-subject earliness and subject spread; weekly teaching limit (global hard limit, default 16 periods, range 1–35; per-teacher approved overtime overrides are set on Teachers); heavy-subject coefficient threshold; solve time limit (1–120 seconds, default target 120). Current values and a note that changes apply to subsequent solves and recalculations. |
+| Functions | Validate all values as positive and the weekly hard limit as an integer from 1 to 35; reject missing or invalid settings; save as one configuration record. Missing required settings block solving with a readiness error. Saving settings does not retroactively change published or archived scores. Lowering the weekly limit below current teacher assignments creates an H-09 shortage/overload alert until staffing or overrides are adjusted. |
 | Access | Administrator · V1. |
 
 ### 5.4 Field and validation conventions
 
 - Field limits displayed in the UI must equal the backend limits in Section 13.2; browser `maxlength`, `min`, `max` and `required` attributes are convenience, never the only enforcement.
 - Dates are entered and displayed in the user's locale but transported and validated as calendar dates (`YYYY-MM-DD`). Timestamps are stored in UTC and displayed in the school's local zone.
-- Blank optional numeric fields are sent as null, not zero. In particular, blank class capacity means unlimited and blank teacher daily limit means no limit.
+- Blank optional numeric fields are sent as null, not zero. In particular, blank class capacity means unlimited, blank teacher daily limit means no limit and blank teacher weekly overtime override means the global weekly hard limit applies.
 - Enum labels are human-readable (for example, ACTIVE → “Active”); stored values remain the canonical codes.
 
 ## 6. User journeys
@@ -433,9 +434,9 @@ Each journey starts from the login page unless stated. Alternative and failure p
 | 3 | In Curriculum, select the year, level and stream and add entries. | Save subject, coefficient, weekly hours, optional required room type; show total weekly hours versus enabled slots. | Invalid numeric value or duplicate subject entry: rejected. |
 | 4 | In Classes, create classes for the year with level, stream, optional home room and optional capacity. | Save classes; show “Unlimited” when capacity is blank. | Duplicate class name in the year: rejected. Missing home room is allowed as master data but flagged for solving. |
 | 5 | In Class detail → Students, enroll students as they arrive. | Enforce one ACTIVE enrollment per year and finite capacity; update roster, active class and Overview. | Student already active elsewhere or class full: Enroll disabled/rejected with reason. |
-| 6 | In Teachers, create teachers, optional daily limits and unavailability. | Save; weekly hours/classes start at zero. | Daily limit outside 1–7: rejected; blank means no limit. |
-| 7 | In Class detail → Staffing, assign a teacher to every curriculum subject. | Create active teaching assignment; update staffing coverage and teacher load. | Wrong subject, non-curriculum subject or missing teacher: rejected or shown as missing. |
-| 8 | In Setup → Solver settings, confirm weights, weekly warning limit, heavy-subject threshold and time limit. | Validate and save settings. | Missing/invalid values: solving stays blocked with readiness notice. |
+| 6 | In Teachers, create teachers, optional daily limits, optional approved weekly overtime overrides and unavailability. | Save; weekly hours/classes start at zero and the effective weekly limit is shown. | Daily limit outside 1–7 or weekly override outside 1–35: rejected; blank daily limit means no limit; blank weekly override uses the global hard limit. |
+| 7 | In Class detail → Staffing, assign a teacher to every curriculum subject. | Create active teaching assignment; update staffing coverage, teacher load and subject-shortage check. | Wrong subject, non-curriculum subject or missing teacher: rejected or shown as missing. If projected load exceeds the effective weekly limit, the dialog reports the H-09 overload and subject shortfall; add capacity or set an approved override first. |
+| 8 | In Setup → Solver settings, confirm weights, weekly hard limit (default 16), heavy-subject threshold and time limit. | Validate and save settings; show any subject shortages caused by the current staffing. | Missing/invalid values: solving stays blocked with readiness notice. |
 
 ### 6.3 J3 — Generate and publish a full timetable
 
@@ -443,8 +444,8 @@ Each journey starts from the login page unless stated. Alternative and failure p
 |---|---|---|---|
 | 1 | In Timetables, choose New timetable; select academic year and name; accept or edit prefilled valid-from/valid-to. | Create Draft with all required lesson occurrences unplaced; open workspace. | Invalid dates: rejected. |
 | 2 | Click Generate. | Run readiness checks; if they pass, start a solve run of at most 120 s, disable edits for that draft and show running state. | Readiness failures: no solve; show checklist with links to fix (for example missing home room or unstaffed subject). |
-| 3 | Wait for completion. | Full result: grid filled, score and warnings saved, unplaced count zero. | Partial result: go to J4. Solver error/interruption: previous draft intact, show retry. |
-| 4 | Review grid and score; optionally move an unlocked lesson or lock a good lesson. | Validate hard rules on move; recompute score and warnings; locked lessons stay fixed for the next solve. | Moving locked lesson blocked; invalid move rejected without change. |
+| 3 | Wait for completion. | Full result: grid filled, score and staffing check saved, unplaced count zero. | Partial result: go to J4. Solver error/interruption: previous draft intact, show retry. |
+| 4 | Review grid and score; optionally move an unlocked lesson or lock a good lesson. | Validate hard rules H-01–H-09 on move; recompute score; locked lessons stay fixed for the next solve. | Moving locked lesson blocked; invalid move rejected without change. |
 | 5 | Click Publish. | Validate completeness, hard rules and dates; publish if no conflicting published timetable. | Blocking reasons shown; draft remains editable. Overlap handled by J5. |
 | 6 | Open the published timetable. | Read-only workspace; status Published; validity shown, blank valid-to interpreted as year end. | — |
 
@@ -453,8 +454,8 @@ Each journey starts from the login page unless stated. Alternative and failure p
 | Step | Administrator action | System response | Alternative / failure |
 |---|---|---|---|
 | 1 | Open the partial draft. | Show best placement, score, each unplaced lesson and its reason. Publish is disabled. | — |
-| 2 | Diagnose from the Unplaced panel and readiness links. | Reasons distinguish unavailable teacher slots, daily limits, room-type shortages, class-slot shortages and locked-lesson effects. | — |
-| 3 | Fix inputs or constraints: adjust staffing/unavailability, rooms, curriculum or settings; or unlock a lesson that is trapping the solution. | If inputs changed, the draft becomes stale and offers Refresh; locked-invalid placements must be unlocked. | Invalid input changes are rejected. |
+| 2 | Diagnose from the Unplaced panel and readiness links. | Reasons distinguish unavailable teacher slots, daily limits, room-type shortages, class-slot shortages and locked-lesson effects; the staffing check also names any subject short of teacher capacity under the hard weekly limit and by how many periods. | — |
+| 3 | Fix inputs or constraints: add teachers or assign more capacity per subject, adjust unavailability/rooms/curriculum/settings, or unlock a lesson that is trapping the solution. | If inputs changed, the draft becomes stale and offers Refresh; locked-invalid placements must be unlocked. | Invalid input changes are rejected. |
 | 4 | Re-run Generate or manually place unplaced lessons. | Re-solve keeps locked lessons; manual placement validates hard rules; score refreshes. | Still impossible: best partial draft saved with updated reasons; Publish stays blocked. |
 | 5 | Repeat until unplaced count is zero, then publish via J3 step 5. | Complete draft becomes publishable. | — |
 
@@ -535,19 +536,19 @@ This subsection is the functional reference for scheduling. It covers inputs, ru
 | Home room per class | Class master data | Fixed room for lessons without a special room-type requirement. | Yes, for every class |
 | Curriculum entries | Academic year + level + stream of each class | Creates lesson occurrences equal to weekly hours; supplies coefficient and required room type. | Yes |
 | Active teaching assignments | Class staffing | Identifies the teacher for every class-subject lesson occurrence. | Yes, one per curriculum entry |
-| Teachers | Teacher master data | Specialty, optional hard daily limit and derived load. | Yes |
+| Teachers | Teacher master data | Specialty, optional hard daily limit, optional approved weekly overtime override and derived load. | Yes |
 | Teacher unavailability | Teacher detail | Hard forbidden periods for that teacher. | Optional (no rows means available) |
 | Rooms | Room master data | Home rooms and rooms matching required room types. | Yes when special room types are required |
 | Time slots | Setup → Time slots | Allowed days/periods; disabled slots are excluded. | Yes |
 | Locked lessons | Current draft | Fixed placements the solver must not move. | Optional |
-| Solver settings | Setup → Solver settings | Soft-rule weights, weekly-hours warning limit, heavy-subject coefficient threshold and time limit. | Yes |
+| Solver settings | Setup → Solver settings | Soft-rule weights, global hard weekly teaching limit (default 16), heavy-subject coefficient threshold and time limit. | Yes |
 | Source timetable | Published timetable used for “Edit as new draft” | Copied lessons and locks for the derived draft. | Only for derived drafts |
 
-Each draft stores the lesson occurrences it was built from. If curriculum, active staffing, room types or class data change after a draft is created, the draft is **stale** until refreshed; stale drafts cannot be solved or published. Published and Archived timetables are never modified by later master-data changes. Mid-year teacher changes create a new active teaching-assignment version so historical lessons still point to the teacher who taught them.
+Each draft stores the lesson occurrences it was built from. A class's weekly period total is the sum of its curriculum entries and is never padded to a fixed target such as 30 periods (D14); in the fictional curriculum Sport is 2 periods per class per week. If curriculum, active staffing, room types or class data change after a draft is created, the draft is **stale** until refreshed; stale drafts cannot be solved or published. Published and Archived timetables are never modified by later master-data changes. Mid-year teacher changes create a new active teaching-assignment version so historical lessons still point to the teacher who taught them.
 
 #### 7.3.2 Hard constraints
 
-Hard constraints must never be violated in a saved manual placement or a publishable timetable. The solver treats them as non-negotiable.
+Hard constraints H-01–H-09 must never be violated in a saved manual placement, a solved placement or a publishable timetable. The solver treats them as non-negotiable. H-10 is the completeness gate for publishing.
 
 | ID | Hard constraint | Detail |
 |---|---|---|
@@ -559,11 +560,12 @@ Hard constraints must never be violated in a saved manual placement or a publish
 | H-06 | Teacher unavailability | A teacher's lesson cannot be placed in a slot marked unavailable for that teacher. |
 | H-07 | Room type / home room | If the curriculum entry requires a room type, the lesson must be in a room of that type. Otherwise the lesson must be in the class's home room. Room capacity is not checked. |
 | H-08 | Teacher daily limit | For each teacher and day, the number of placed periods must not exceed the teacher's daily limit when one is set; blank means no daily limit. |
-| H-09 | All weekly hours placed to publish | A timetable can be Published only when every lesson occurrence is placed; otherwise it remains a partial Draft. |
+| H-09 | Teacher weekly limit | For each teacher, the total placed periods across all classes in the week must not exceed the teacher's effective hard weekly limit: the per-teacher approved overtime override (`max_hours_per_week`) when set, otherwise the global configurable weekly limit (default 16 periods). A teacher strictly above the effective limit is a hard-rule violation, never a soft warning; a solved or manually edited timetable may not contain one. |
+| H-10 | All weekly hours placed to publish | A timetable can be Published only when every lesson occurrence is placed; otherwise it remains a partial Draft. |
 
 #### 7.3.3 Soft rules and score
 
-Soft rules are preferences. They never block saving a complete draft or publishing it. Their relative importance is set by configurable weights; “class gaps first, then teacher gaps” is the intended priority order for default calibration.
+Soft rules are preferences. They never block saving a complete draft or publishing it. Their relative importance is set by configurable weights; “class gaps first, then teacher gaps” is the intended priority order for default calibration. The teacher weekly limit is hard (H-09) and is not a soft rule.
 
 | ID | Soft rule | Intent | Configuration / open detail |
 |---|---|---|---|
@@ -571,9 +573,8 @@ Soft rules are preferences. They never block saving a complete draft or publishi
 | S-02 | Teacher gaps | Minimise idle periods in a teacher's day; second priority. | Weight configurable; exact measure open. |
 | S-03 | Heavy subjects early | Prefer earlier periods for lessons of heavy subjects. A subject is heavy for a curriculum entry when its coefficient is strictly greater than the configured heavy-subject coefficient threshold. | Threshold and weight configurable; threshold value and exact earliness measure open. |
 | S-04 | Spread subject hours | Spread the occurrences of a class-subject across different days instead of clustering them. | Weight configurable; exact spread measure open. |
-| S-05 | Weekly limit warning | Report and penalise teachers whose scheduled weekly periods exceed the single global configurable weekly hours warning limit. | Limit configurable, value not confirmed; never blocks solving or publishing. |
 
-The saved score records the total and each criterion's contribution, the weights snapshot and the warning list. Weights and thresholds are configuration, not school rules; numeric defaults are not invented here and remain open in Section 17.
+The saved score records the total and each criterion's contribution (S-01–S-04) and the weights/settings snapshot. Weights and thresholds are configuration, not school rules; numeric defaults other than the weekly hard limit default of 16 remain open in Section 17.
 
 #### 7.3.4 Feasibility and readiness checks
 
@@ -586,10 +587,10 @@ Checks run before a solve starts. A failed blocking check prevents the solve and
 | TS-03 — Staffing coverage | Every curriculum entry of every class has one active teaching assignment with a teacher specialised in the subject. | Before solve | Blocking; list unstaffed class-subjects. |
 | TS-04 — Curriculum validity | Weekly hours are positive integers; required room types exist; no duplicate curriculum entry. | Before solve | Blocking; point to Curriculum. |
 | TS-05 — Class capacity of slots | For each class, total weekly hours do not exceed the number of enabled time slots. | Before solve | Blocking; reduce hours or enable slots. |
-| TS-06 — Teacher aggregate capacity | For each teacher, assigned weekly hours do not exceed the total enabled, available, daily-limit-respecting capacity of that teacher. | Before solve | Blocking; reduce assignments or availability restrictions. |
+| TS-06 — Teacher aggregate capacity and weekly limit | For each teacher, assigned weekly hours do not exceed the effective hard weekly limit (per-teacher `max_hours_per_week` override or the global weekly limit, default 16) and do not exceed the total enabled, available, daily-limit-respecting capacity of that teacher. When staffing is insufficient, the check reports each affected subject and by how many periods its teacher capacity is short under the weekly hard limit. | Before solve | Blocking; add teachers, adjust assignments/availability, or set an approved per-teacher overtime override. |
 | TS-07 — Room-type capacity | For each required room type, the number of periods requiring it does not exceed enabled slots × number of rooms of that type. | Before solve | Blocking; add rooms or reduce required periods. |
-| TS-08 — Locked lessons | Every locked lesson is placed, in an enabled slot, in a rule-compatible room, with no clash, unavailability or daily-limit violation. | Before solve and before publish | Blocking; unlock or fix conflicts. |
-| TS-09 — Settings | All weights, weekly warning limit, heavy threshold and time limit are present and valid. | Before solve | Blocking; open Solver settings. |
+| TS-08 — Locked lessons | Every locked lesson is placed, in an enabled slot, in a rule-compatible room, with no clash, unavailability, daily-limit or weekly-limit violation. | Before solve and before publish | Blocking; unlock or fix conflicts. |
+| TS-09 — Settings | All weights, the weekly hard limit (1–35, default 16), heavy threshold and time limit are present and valid. | Before solve | Blocking; open Solver settings. |
 | TS-10 — Stale draft | Lesson occurrences and active assignments still match current curriculum and staffing. | Before solve and before publish | Blocking; offer Refresh. |
 | TS-11 — Combinatorial feasibility | Whether all occurrences can be placed together without clashes and with all hard rules. | During solve | Best partial draft with unplaced reasons; publish blocked. |
 
@@ -611,11 +612,11 @@ flowchart TD
   A["Run ends"] --> B{"Completed normally with<br/>inputs unchanged?"}
   B -- "No: error or stale" --> X["Release lock; keep prior draft;<br/>retry or refresh"]
   B -- "Yes" --> C{"All lesson occurrences<br/>placed?"}
-  C -- "Yes" --> D["Save full placement, score and<br/>warnings atomically; release lock"]
-  C -- "No" --> E["Save best partial, unplaced reasons,<br/>score and warnings; release lock"]
+  C -- "Yes" --> D["Save full placement and score<br/>atomically; release lock"]
+  C -- "No" --> E["Save best partial, unplaced reasons<br/>and score; release lock"]
 ```
 
-**Figure 7.3b — Apply the solve result.** The best full or partial result is saved atomically with its score and warnings, and the edit lock is released. A partial result is saved as a usable draft with reasons, never presented as complete; failure or staleness leaves the prior draft intact.
+**Figure 7.3b — Apply the solve result.** The best full or partial result is saved atomically with its score and staffing diagnostics, and the edit lock is released. A partial result is saved as a usable draft with reasons, never presented as complete; failure or staleness leaves the prior draft intact.
 
 ```mermaid
 flowchart TD
@@ -628,8 +629,8 @@ flowchart TD
 
 | Outcome | Saved draft state | Administrator sees | Next action |
 |---|---|---|---|
-| Full | All occurrences placed; score and warnings saved; status remains Draft. | Full grid; zero unplaced; Publish available once dates/rules pass. | Review, lock useful lessons, publish. |
-| Partial | Best placement saved; unplaced occurrences have null slot/room and a reason; score and warnings saved. | Partial badge; Unplaced panel; Publish disabled with reasons. | Fix causes, unlock if needed, re-solve or place manually (J4). |
+| Full | All occurrences placed; score and staffing check saved; status remains Draft. | Full grid; zero unplaced; Publish available once dates/rules pass. | Review, lock useful lessons, publish. |
+| Partial | Best placement saved; unplaced occurrences have null slot/room and a reason; score and staffing check saved. | Partial badge; Unplaced panel; Publish disabled with reasons. | Fix causes, unlock if needed, re-solve or place manually (J4). |
 | Failed / interrupted | Previous draft placements and score remain unchanged; edit lock released. | Error message with trace ID and Retry. | Retry after checking service health. |
 | Inputs changed during run | Result discarded; previous draft remains. | “Inputs changed during generation” notice. | Refresh draft and re-solve. |
 
@@ -648,8 +649,8 @@ Unplaced reasons use stable categories plus context so the Administrator knows w
 
 | Operation | Allowed when | Validation and effect |
 |---|---|---|
-| Move a placed lesson to another slot and/or room | Draft only; lesson is unlocked; no solve is running. | Target slot must be enabled; target room must satisfy H-07; resulting timetable must satisfy H-01 to H-08. If any hard rule fails, reject with the conflicting lesson/teacher/room and leave the draft unchanged. On success update placements and recompute score/warnings. |
-| Place an unplaced lesson | Draft only; no solve is running. | Same validation as Move. On success the unplaced reason is cleared and counts/score refresh. |
+| Move a placed lesson to another slot and/or room | Draft only; lesson is unlocked; no solve is running. | Target slot must be enabled; target room must satisfy H-07; resulting timetable must satisfy H-01 to H-09 (including the teacher's effective hard weekly limit). If any hard rule fails, reject with the conflicting lesson/teacher/room and leave the draft unchanged. On success update placements and recompute score. |
+| Place an unplaced lesson | Draft only; no solve is running. | Same validation as Move, including H-09 teacher weekly limit. On success the unplaced reason is cleared and counts/score refresh. |
 | Unlock a lesson | Draft only; lesson is locked. | Lock flag cleared; lesson becomes movable and eligible for solver changes. |
 | Lock a lesson | Draft only; lesson is placed. | Lock flag set; next solve must keep the placement. Unplaced lessons cannot be locked. |
 | Move a locked lesson | Never directly. | Reject with “Unlock this lesson before moving it”; D-11. |
@@ -666,8 +667,8 @@ Publish is allowed only for a Draft that satisfies every gate below.
 | Gate | Rule |
 |---|---|
 | Status | Timetable is Draft and no solve run is active for it. |
-| Completeness | Zero unplaced lessons; every occurrence has a slot and room. |
-| Hard rules | H-01 to H-08 revalidated at publish time; locked lessons valid. |
+| Completeness | Zero unplaced lessons (H-10); every occurrence has a slot and room. |
+| Hard rules | H-01 to H-09 revalidated at publish time, including the teacher weekly hard limit; locked lessons valid. |
 | Freshness | Draft is not stale against current curriculum/active staffing. |
 | Validity dates | Name present; valid-from within the academic year; valid-to blank or between valid-from and academic year end. |
 | Overlap and replacement | No unresolved overlap with a Published timetable of the same year. If there is an overlapping Published timetable, the Administrator confirms replacement and the new valid-from is later than the overlapping timetable's valid-from. |
@@ -751,7 +752,7 @@ stateDiagram-v2
 | Transition | Trigger | Guard | Side effects | Result |
 |---|---|---|---|---|
 | Create | New timetable or Edit as new draft | Valid year and dates for new; source Published for derived | Lesson occurrences generated/copied; score absent until evaluated | Draft |
-| Draft self | Generate, manual edit, lock/unlock, refresh | Draft, no solve running for edits | Placements, unplaced reasons, score and warnings updated | Draft |
+| Draft self | Generate, manual edit, lock/unlock, refresh | Draft, no solve running for edits | Placements, unplaced reasons, score and staffing check updated | Draft |
 | Draft → Published | Publish | Section 7.3.7 gates pass; no unresolved overlap | `published_at` set; read-only; eligible for absences | Published |
 | Draft → removed | Delete draft | Status Draft; no solve running | Lessons and score removed with draft | Record gone |
 | Published → Archived | Publish replacement | Replacement overlaps or derives from this Published record and starts later than its valid-from | `valid_to` shortened to day before replacement start when overlapping; `archived_at` set; still readable | Archived |
@@ -763,7 +764,7 @@ stateDiagram-v2
 |---|---|---|
 | Empty | No lesson occurrence is placed. | Disabled |
 | Partial | At least one occurrence is unplaced (null slot/room with reason). | Disabled |
-| Full | Every occurrence is placed and hard-valid. | Allowed when dates, freshness and replacement gates also pass. |
+| Full | Every occurrence is placed and hard-valid (H-01–H-09). | Allowed when dates, freshness and replacement gates also pass. |
 
 ### 8.2 Enrollment status
 
@@ -823,14 +824,14 @@ stateDiagram-v2
 | **SCHOOL_CLASS** (`school_class`) | A class in one academic year. | `id`; `name`; `level_id`; `stream_id`; `academic_year_id`; `home_room_id` (nullable); `capacity` (nullable) | PK `id`; UK (`academic_year_id`, `name`); UK (`id`, `academic_year_id`) for enrollment FK; FK level, stream, academic year, home room; CHECK `capacity IS NULL OR capacity > 0`. |
 | **STUDENT** (`student`) | Person who can be enrolled. | `id`; `first_name`; `last_name`; `birth_date` (nullable); `birth_place` (nullable) | PK `id`; name lengths up to 100; birth place up to 100. |
 | **ENROLLMENT** (`enrollment`) | Year-scoped student membership in a class. | `id`; `student_id`; `class_id`; `academic_year_id`; `status` | PK `id`; UK (`student_id`, `class_id`); **partial unique** (`student_id`, `academic_year_id`) WHERE `status = 'active'`; composite FK (`class_id`, `academic_year_id`) → SCHOOL_CLASS; CHECK status in `active`, `passed`, `repeated`, `left`. |
-| **TEACHER** (`teacher`) | Staff member with one specialty. | `id`; `first_name`; `last_name`; `email` (nullable); `subject_id`; `max_hours_per_day` (nullable) | PK `id`; UK `email` when present; UK (`id`, `subject_id`) for composite FK; CHECK `max_hours_per_day` between 1 and 7 when present. |
+| **TEACHER** (`teacher`) | Staff member with one specialty. | `id`; `first_name`; `last_name`; `email` (nullable); `subject_id`; `max_hours_per_day` (nullable); `max_hours_per_week` (nullable) | PK `id`; UK `email` when present; UK (`id`, `subject_id`) for composite FK; CHECK `max_hours_per_day` between 1 and 7 when present; CHECK `max_hours_per_week` between 1 and 35 when present (approved overtime override; null = global weekly hard limit). |
 | **TEACHER_UNAVAILABILITY** (`teacher_unavailability`) | Slots in which a teacher cannot teach. | `teacher_id`; `time_slot_id` | Composite PK (`teacher_id`, `time_slot_id`); FKs; absence of a row means available. |
 | **CURRICULUM_ENTRY** (`curriculum_entry`) | Subject offering per academic year, level and stream. | `id`; `academic_year_id`; `level_id`; `stream_id`; `subject_id`; `coefficient`; `weekly_hours`; `required_room_type` (nullable) | PK `id`; UK (`academic_year_id`, `level_id`, `stream_id`, `subject_id`); CHECK `coefficient > 0`, `weekly_hours > 0`; coefficient numeric with one decimal; room type from controlled list when present. |
 | **TEACHING_ASSIGNMENT** (`teaching_assignment`) | One teacher for one class-subject; versioned for history. | `id`; `class_id`; `subject_id`; `teacher_id`; `active`; `created_at`; `ended_at` (nullable) | PK `id`; **partial unique** (`class_id`, `subject_id`) WHERE `active`; composite FK (`teacher_id`, `subject_id`) → TEACHER (`id`, `subject_id`); FKs class, subject; CHECK `active` implies `ended_at IS NULL`. |
 | **TIMETABLE** (`timetable`) | Year-scoped weekly timetable header. | `id`; `academic_year_id`; `name`; `valid_from`; `valid_to` (nullable); `status`; `derived_from_id` (nullable); `created_at`; `published_at` (nullable); `archived_at` (nullable); `version` | PK `id`; FK academic year; self-FK derived from; CHECK `valid_to IS NULL OR valid_to >= valid_from`; CHECK status in `draft`, `published`, `archived`; exclusion constraint on published date ranges; `version` supports optimistic concurrency. |
 | **LESSON** (`lesson`) | One required period occurrence of a class-subject in a timetable. | `id`; `timetable_id`; `teaching_assignment_id`; `time_slot_id` (nullable); `room_id` (nullable); `locked`; `unplaced_reason` (nullable) | PK `id`; FK timetable (delete cascade only for Draft deletion), assignment, slot, room; partial unique (`timetable_id`, `time_slot_id`, `room_id`) where slot/room present; CHECK slot and room are both null or both present; CHECK locked only when placed; unplaced reason present exactly when unplaced. |
-| **TIMETABLE_SCORE** (`timetable_score`) | Last saved evaluation of the timetable. | `timetable_id`; `total_score`; `criteria` (JSON); `warnings` (JSON); `settings_snapshot` (JSON); `calculated_at` | PK/FK `timetable_id` (one-to-one); cascades when a Draft is deleted. Criteria include each soft-rule measure and weekly-limit warnings. |
-| **SOLVER_SETTINGS** (`solver_settings`) | Singleton configuration for solving and scoring. | `id`; `class_gap_weight`; `teacher_gap_weight`; `heavy_subject_weight`; `subject_spread_weight`; `weekly_hours_warning_limit`; `heavy_subject_coefficient_threshold`; `solve_time_limit_seconds`; `updated_at` | PK `id` with singleton check `id = 1`; all values positive; CHECK `solve_time_limit_seconds BETWEEN 1 AND 120`. |
+| **TIMETABLE_SCORE** (`timetable_score`) | Last saved evaluation of the timetable. | `timetable_id`; `total_score`; `criteria` (JSON); `settings_snapshot` (JSON); `calculated_at` | PK/FK `timetable_id` (one-to-one); cascades when a Draft is deleted. Criteria include each soft-rule measure S-01–S-04; weekly-limit compliance is a hard rule (H-09), not a score warning. |
+| **SOLVER_SETTINGS** (`solver_settings`) | Singleton configuration for solving and scoring. | `id`; `class_gap_weight`; `teacher_gap_weight`; `heavy_subject_weight`; `subject_spread_weight`; `weekly_hours_limit`; `heavy_subject_coefficient_threshold`; `solve_time_limit_seconds`; `updated_at` | PK `id` with singleton check `id = 1`; weights, weekly limit and heavy threshold positive; CHECK `weekly_hours_limit BETWEEN 1 AND 35` with default 16; CHECK `solve_time_limit_seconds BETWEEN 1 AND 120`. |
 | **ABSENCE** (`absence`) | Per-student, per-lesson absence on a date. | `id`; `enrollment_id`; `lesson_id`; `absence_date`; `status`; `note` (nullable); `recorded_by_user_id`; `recorded_at` | PK `id`; UK (`enrollment_id`, `lesson_id`, `absence_date`); FKs enrollment, lesson, app_user; CHECK status in `justified`, `unjustified`. Eligibility rules are validated by the service. |
 
 ### 9.3 Entity-relationship diagrams
@@ -1031,13 +1032,12 @@ erDiagram
     bigint timetable_id PK
     numeric total_score
     json criteria
-    json warnings
     json settings_snapshot
     timestamp calculated_at
   }
 ```
 
-**Figure 9.5 — Timetabling and scoring ERD.** Every weekly hour is one LESSON row; unplaced rows have null slot and room plus a reason. A Published timetable's date range is protected by an exclusion constraint. TIMETABLE_SCORE is optional until the draft is first evaluated and stores the criteria, warnings and settings snapshot. LESSON's `teaching_assignment_id`, `time_slot_id` and `room_id` reference TEACHING_ASSIGNMENT (Figure 9.4), TIME_SLOT and ROOM (Figure 9.1); those context entities are omitted here for readability.
+**Figure 9.5 — Timetabling and scoring ERD.** Every weekly hour is one LESSON row; unplaced rows have null slot and room plus a reason. A Published timetable's date range is protected by an exclusion constraint. TIMETABLE_SCORE is optional until the draft is first evaluated and stores the soft-rule criteria and settings snapshot; the hard weekly limit (H-09) is validated, not stored as a soft warning. LESSON's `teaching_assignment_id`, `time_slot_id` and `room_id` reference TEACHING_ASSIGNMENT (Figure 9.4), TIME_SLOT and ROOM (Figure 9.1); those context entities are omitted here for readability.
 
 ```mermaid
 erDiagram
@@ -1134,7 +1134,7 @@ The database is the final line of defence. These constraints must exist in forwa
 | # | Constraint | Purpose |
 |---|---|---|
 | DB-01 | Unique natural keys: academic year label; level name and order number; stream code; subject code; room name; username; teacher email when present; class name within academic year; curriculum tuple (year, level, stream, subject); enrollment (student, class); absence (enrollment, lesson, date). | Prevent duplicate reference data and duplicate records. |
-| DB-02 | CHECK ranges: academic year end after start; level order ≥ 1; room capacity > 0; class capacity null or > 0; curriculum coefficient > 0 and weekly hours > 0; teacher daily limit null or 1–7; time slot day/period ranges and end after start; timetable valid-to null or ≥ valid-from; score/settings values positive; solve time limit 1–120; enum values valid. | Reject impossible values even if a service check is bypassed. |
+| DB-02 | CHECK ranges: academic year end after start; level order ≥ 1; room capacity > 0; class capacity null or > 0; curriculum coefficient > 0 and weekly hours > 0; teacher daily limit null or 1–7; teacher weekly overtime override null or 1–35; time slot day/period ranges and end after start; timetable valid-to null or ≥ valid-from; score/settings values positive; solver weekly hard limit 1–35 (default 16); solve time limit 1–120; enum values valid. | Reject impossible values even if a service check is bypassed. |
 | DB-03 | Composite FK (`class_id`, `academic_year_id`) → SCHOOL_CLASS (`id`, `academic_year_id`) on ENROLLMENT. | An enrollment cannot point to a class from another academic year. |
 | DB-04 | Partial unique index on ENROLLMENT (`student_id`, `academic_year_id`) WHERE `status = 'active'`. | Enforces at most one ACTIVE enrollment per student per academic year, including under concurrent requests. |
 | DB-05 | Composite FK (`teacher_id`, `subject_id`) → TEACHER (`id`, `subject_id`) on TEACHING_ASSIGNMENT. | A teacher can only be assigned to their one specialty. |
@@ -1146,7 +1146,7 @@ The database is the final line of defence. These constraints must exist in forwa
 | DB-11 | One-to-one TIMETABLE_SCORE with PK/FK `timetable_id`; cascade from Draft timetable; restrict from user, room, slot and other referenced history. | One current saved score per timetable and clean history. |
 | DB-12 | Composite primary key on TEACHER_UNAVAILABILITY (`teacher_id`, `time_slot_id`); CHECK on ABSENCE status; unique enrollment/lesson/date on ABSENCE. | Integrity of availability and absence records. |
 
-Class and teacher non-clash, teacher unavailability, daily limits and room-type compatibility depend on joined rows. They are enforced by the scheduling service and solver on every save and publish, inside the same transaction.
+Class and teacher non-clash, teacher unavailability, daily limits, the teacher weekly hard limit and room-type compatibility depend on joined rows. They are enforced by the scheduling service and solver on every save and publish, inside the same transaction.
 
 ### 10.2 Invariants enforced by the backend and solver
 
@@ -1160,13 +1160,14 @@ Class and teacher non-clash, teacher unavailability, daily limits and room-type 
 | Class home room | Every class of the timetable's academic year has a home room before solving. | Scheduling readiness service (blocking). |
 | Room requirement | An entry with required room type uses only matching rooms; otherwise the class home room is fixed. | Scheduling service for manual edits; solver for generation; revalidation at publish. |
 | Teacher availability and daily limit | No placed lesson uses a teacher-unavailable slot; daily placed periods never exceed a non-null daily limit. | Solver hard constraints; manual edit validation; publish revalidation. |
+| Teacher weekly limit and shortage reporting | Total placed weekly periods per teacher never exceed the effective hard weekly limit (per-teacher `max_hours_per_week` override or global `weekly_hours_limit`, default 16). Current assignments that exceed capacity are reported per subject with the period shortfall before solving. | Solver hard constraint H-09; readiness TS-06 and staffing shortage diagnostic; manual edit validation; publish revalidation. |
 | Timetable date bounds | Valid-from and non-blank valid-to fall inside the academic year; valid-to is not before valid-from. | Timetable service; DB check for ordering; date bounds revalidated at publish. |
 | Replacement | An overlapping Published timetable is ended the day before the new valid-from and archived in the same transaction; new valid-from must be later than the old valid-from. | Publish service transaction with row locks; DB-07 final guard. |
 | Draft freshness | Required lesson occurrences and active assignments still match current curriculum/staffing before solve or publish. | Scheduling service (TS-10); explicit Refresh action. |
 | Publish gates | Draft, idle, zero unplaced, hard rules valid, dates valid, fresh, overlap resolved with confirmation. | Publish service transaction. |
 | Published immutability | No lesson, score, staffing snapshot or date may be directly edited on Published/Archived records; only archive-on-replacement changes header validity/status. | Service rejects writes; API exposes no edit route for non-drafts. |
 | Solver run | At most one active run per timetable; edits/publish blocked while running; results applied atomically only if inputs remain current. | Scheduling service/run coordinator; optimistic `version` check. |
-| Score freshness | Any successful solve or manual edit recomputes and saves score and warnings; settings snapshot saved with score. | Scheduling service after mutation. |
+| Score freshness | Any successful solve or manual edit recomputes and saves score; settings snapshot saved with score. | Scheduling service after mutation. |
 | Absence eligibility | Lesson must be placed in Published/Archived timetable; date within validity and on the lesson's weekday; enrollment belongs to lesson's class/year and is ACTIVE at recording. | Absence service; DB-12 for uniqueness. |
 | Deletion safety | Master data with references, published/archived timetables, enrollments with absences and referenced assignments are not deletable. | Service checks plus FK restrict. |
 | Derived views | Active class, class roster, class staffing, teacher load and Overview counts are computed from the records and selected academic year. | Query services; no duplicate mutable summary fields. |
@@ -1202,6 +1203,7 @@ All names, dates, codes, coefficients, weekly hours, weights, thresholds and sco
 | L2 = 2 | 2AS | 2 | ST2 = 2 | TC_L | Tronc commun Lettres | SUB2 = 2 | PHY | Sciences physiques |
 | L3 = 3 | 3AS | 3 | ST3 = 3 | MATH | Mathématiques | SUB3 = 3 | TECH | Technologie |
 | — | — | — | — | — | — | SUB4 = 4 | ANG | Anglais |
+| — | — | — | — | — | — | SUB5 = 5 | SPORT | Sport |
 
 ### 11.2 Rooms, time slots and solver settings
 
@@ -1230,7 +1232,7 @@ All names, dates, codes, coefficients, weekly hours, weights, thresholds and sco
 | `teacher_gap_weight` | 6 |
 | `heavy_subject_weight` | 4 |
 | `subject_spread_weight` | 3 |
-| `weekly_hours_warning_limit` | 6 |
+| `weekly_hours_limit` | 16 (hard global default) |
 | `heavy_subject_coefficient_threshold` | 2.5 |
 | `solve_time_limit_seconds` | 120 |
 
@@ -1248,9 +1250,10 @@ All names, dates, codes, coefficients, weekly hours, weights, thresholds and sco
 | CE2 = 22 | AY1 (13) | L1 (1) | ST1 (1) | SUB2 PHY | 2.0 | 2 | lab |
 | CE3 = 23 | AY1 (13) | L1 (1) | ST1 (1) | SUB3 TECH | 1.0 | 2 | computer_room |
 | CE4 = 24 | AY1 (13) | L1 (1) | ST1 (1) | SUB4 ANG | 1.0 | 2 | NULL |
+| CE6 = 25 | AY1 (13) | L1 (1) | ST1 (1) | SUB5 SPORT | 1.0 | 2 | NULL |
 | CE5 = 20 | AY0 (12) | L1 (1) | ST1 (1) | SUB1 MATH | 3.0 | 4 | NULL |
 
-Classes C1 and C2 both resolve curriculum entries CE1–CE4, giving 10 weekly hours each: 4 MATH (no special room), 2 PHY (lab), 2 TECH (computer_room), 2 ANG (no special room). CE5 belongs to the previous year and does not affect AY1. With threshold 2.5 (placeholder), MATH (3.0) is heavy; PHY (2.0) is not.
+Classes C1 and C2 both resolve curriculum entries CE1–CE4 and CE6, giving 12 weekly hours each: 4 MATH (no special room), 2 PHY (lab), 2 TECH (computer_room), 2 ANG (no special room), 2 SPORT (no special room). SPORT is 2 periods per week (D14); the total is not padded to 30 hours. CE5 belongs to the previous year and does not affect AY1. With threshold 2.5 (placeholder), MATH (3.0) is heavy; PHY (2.0) is not.
 
 ### 11.4 Students, enrollments, teachers, unavailability and staffing
 
@@ -1269,12 +1272,13 @@ Classes C1 and C2 both resolve curriculum entries CE1–CE4, giving 10 weekly ho
 
 Student S1 has at most one ACTIVE enrollment per year: E0 is past, E1 is active. C2 has blank capacity, so its active count is not limited.
 
-| TEACHER | Name | Email | Subject | Daily max hours |
-|---|---|---|---|---|
-| T1 = 1 | M. Exemple | t1@example.test | SUB1 MATH | 4 |
-| T2 = 2 | Mme Exemple | t2@example.test | SUB2 PHY | NULL (no limit) |
-| T3 = 3 | M. Exemple-Deux | t3@example.test | SUB3 TECH | 3 |
-| T4 = 4 | Mme Exemple-Deux | t4@example.test | SUB4 ANG | NULL (no limit) |
+| TEACHER | Name | Email | Subject | Daily max hours | Weekly override |
+|---|---|---|---|---|---|
+| T1 = 1 | M. Exemple | t1@example.test | SUB1 MATH | 4 | NULL (global 16) |
+| T2 = 2 | Mme Exemple | t2@example.test | SUB2 PHY | NULL (no limit) | NULL (global 16) |
+| T3 = 3 | M. Exemple-Deux | t3@example.test | SUB3 TECH | 3 | NULL (global 16) |
+| T4 = 4 | Mme Exemple-Deux | t4@example.test | SUB4 ANG | NULL (no limit) | NULL (global 16) |
+| T5 = 5 | M. Exemple-Trois | t5@example.test | SUB5 SPORT | NULL (no limit) | NULL (global 16) |
 
 | TEACHER_UNAVAILABILITY | Teacher | Time slot | Meaning |
 |---|---|---|---|
@@ -1291,8 +1295,10 @@ Student S1 has at most one ACTIVE enrollment per year: E0 is past, E1 is active.
 | TA6 = 46 | T2 (2) | C2 (12) | SUB2 PHY | true | NULL | CE2 |
 | TA7 = 47 | T3 (3) | C2 (12) | SUB3 TECH | true | NULL | CE3 |
 | TA8 = 48 | T4 (4) | C2 (12) | SUB4 ANG | true | NULL | CE4 |
+| TA9 = 49 | T5 (5) | C1 (11) | SUB5 SPORT | true | NULL | CE6 |
+| TA10 = 50 | T5 (5) | C2 (12) | SUB5 SPORT | true | NULL | CE6 |
 
-Only one active assignment exists per class-subject. Assignments for other classes are omitted. T1 teaches MATH in C1 and C2: 4 + 4 = 8 weekly hours across 2 classes, which exceeds the fictional weekly warning limit of 6 and therefore produces a warning without blocking solving or publishing.
+Only one active assignment exists per class-subject. Assignments for other classes are omitted. T1 teaches MATH in C1 and C2: 4 + 4 = 8 weekly hours across 2 classes, within the global hard weekly limit of 16 (H-09); T5 teaches SPORT for 4 weekly hours, also within 16. Per-teacher `max_hours_per_week` overrides are optional approved overtime and are NULL here, so the global limit applies to every teacher.
 
 ### 11.5 Timetables, lessons, score and absence
 
@@ -1313,13 +1319,13 @@ Only one active assignment exists per class-subject. Assignments for other class
 | L8 = 708 | TT1 (501) | TA3 (43) | TS16 (16) | R3 (3) | false | NULL | C2 ANG, Tuesday P2, home room. |
 | L9 = 709 | TT2 (502) | TA1 (41) | TS1 (1) | R1 (1) | true | NULL | Copied from TT1 into the derived draft. |
 
-Only 8 of TT1's 20 lesson occurrences are shown (two classes × 10 hours); all other occurrences exist and are placed. L9 illustrates one copied lesson in TT2; the remaining occurrences are copied similarly.
+Only 8 of TT1's 24 lesson occurrences are shown (two classes × 12 hours); all other occurrences exist and are placed. L9 illustrates one copied lesson in TT2; the remaining occurrences are copied similarly.
 
-| TIMETABLE_SCORE | Timetable | total_score (fictional) | criteria JSON (fictional units) | warnings JSON | calculated_at |
-|---|---|---|---|---|---|
-| SC1 = TT1 (501) | TT1 | 38 | class_gaps: 2; teacher_gaps: 3; heavy_subject_earliness: 1; subject_spread: 0 | T1: weekly hours 8 > limit 6 | 2026-09-05 17:58 |
+| TIMETABLE_SCORE | Timetable | total_score (fictional) | criteria JSON (fictional units) | calculated_at |
+|---|---|---|---|---|
+| SC1 = TT1 (501) | TT1 | 38 | class_gaps: 2; teacher_gaps: 3; heavy_subject_earliness: 1; subject_spread: 0 | 2026-09-05 17:58 |
 
-The score is saved with a snapshot of the placeholder settings. TT2 has no separately shown score until it is evaluated again.
+The score is saved with a snapshot of the placeholder settings. TT2 has no separately shown score until it is evaluated again. Weekly-limit compliance is not part of the score: H-09 is a hard rule and a violating timetable cannot be saved or published.
 
 | ABSENCE | Enrollment | Lesson | Date | Status | Note | Recorded by | Recorded at |
 |---|---|---|---|---|---|---|---|
@@ -1329,15 +1335,15 @@ AB1 is valid because L1 is placed in Published TT1, 2026-09-13 lies in TT1's eff
 
 ### 11.6 Reference walk-through and derived views
 
-**Reference path:** S1 → E1 (ACTIVE) → C1 → (AY1, 1AS, TC_ST) → CE1–CE4 → active assignments TA1–TA4 → teachers T1–T4; C1 lessons feed TT1; TT1's L1 is the basis of AB1. S2 follows the same path through E2 and C2. S3's E3 is LEFT, so S3 has no active class in AY1.
+**Reference path:** S1 → E1 (ACTIVE) → C1 → (AY1, 1AS, TC_ST) → CE1–CE4 and CE6 → active assignments TA1–TA4 and TA9 → teachers T1–T5; C1 lessons feed TT1; TT1's L1 is the basis of AB1. S2 follows the same path through E2 and C2. S3's E3 is LEFT, so S3 has no active class in AY1.
 
 | View | Derived result from the example |
 |---|---|
 | Active class of S1 in AY1 | C1 (“1AS ST 1”); S2 → C2 (“1AS ST 2”); S3 → none. |
 | Class roster of C1 | ACTIVE enrollments of C1: S1 (sample subset). |
-| Class staffing of C1 | CE1 MATH 3.0 / 4h → T1 (TA1); CE2 PHY 2.0 / 2h → T2 (TA2); CE3 TECH 1.0 / 2h → T3 (TA3); CE4 ANG 1.0 / 2h → T4 (TA4). |
-| Teacher load in AY1 (sample) | T1: 8 weekly hours, 2 classes; T2: 4 hours, 2 classes; T3: 4 hours, 2 classes; T4: 4 hours, 2 classes. |
-| Weekly soft warning | T1 8 > 6 (placeholder limit); warning only, no block. |
+| Class staffing of C1 | CE1 MATH 3.0 / 4h → T1 (TA1); CE2 PHY 2.0 / 2h → T2 (TA2); CE3 TECH 1.0 / 2h → T3 (TA3); CE4 ANG 1.0 / 2h → T4 (TA4); CE6 SPORT 1.0 / 2h → T5 (TA9). |
+| Teacher load in AY1 (sample) | T1: 8 weekly hours, 2 classes; T2: 4 hours, 2 classes; T3: 4 hours, 2 classes; T4: 4 hours, 2 classes; T5: 4 hours, 2 classes. |
+| Weekly hard-limit check | Effective limit is 16 for every teacher (global default, no overrides); highest load is T1 at 8h ≤ 16, so all subjects have sufficient capacity and no H-09 violation or shortage exists. |
 | Current published timetable in AY1 | TT1; validity 2026-09-06 until year end. TT2 is an open derived draft. |
 | Absence AB1 | Linked to E1 and L1 on 2026-09-13; survives later enrollment status changes and blocks deletion of E1. |
 
@@ -1446,7 +1452,7 @@ sequenceDiagram
   end
 ```
 
-**Figure 12.3b — Apply the solve result.** The best full or partial result is saved atomically with its score and warnings, and the edit lock is released. If inputs changed during the run, the result is discarded as stale; errors and interruptions leave the previous draft intact. The SPA refreshes the workspace from the polled terminal state (COMPLETED_FULL, COMPLETED_PARTIAL, FAILED or STALE) and enables Publish only for a complete draft.
+**Figure 12.3b — Apply the solve result.** The best full or partial result is saved atomically with its score and staffing diagnostics, and the edit lock is released. If inputs changed during the run, the result is discarded as stale; errors and interruptions leave the previous draft intact. The SPA refreshes the workspace from the polled terminal state (COMPLETED_FULL, COMPLETED_PARTIAL, FAILED or STALE) and enables Publish only for a complete draft.
 
 ### 12.4 Publish or replace a timetable
 
@@ -1532,16 +1538,17 @@ These rules are normative for the backend. **Enforcement** indicates where a rul
 
 | ID | Rule | Enforcement |
 |---|---|---|
-| BR-E01 | A teacher has required first/last names (max 100 each), an optional valid email (max 150, unique when present), exactly one subject specialty, and an optional hard daily limit between 1 and 7; blank daily limit means no limit. | DB + Service |
+| BR-E01 | A teacher has required first/last names (max 100 each), an optional valid email (max 150, unique when present), exactly one subject specialty, an optional hard daily limit between 1 and 7 (blank = no limit), and an optional approved weekly overtime override `max_hours_per_week` between 1 and 35 (blank = global weekly hard limit). | DB + Service |
 | BR-E02 | A teaching assignment requires a teacher specialised in the assigned subject (composite FK), a class, and a subject present in that class's curriculum. At most one ACTIVE assignment may exist per class-subject. | DB + Service |
 | BR-E03 | A teacher's subject cannot be changed while any active assignment exists for the current subject. A teacher with any assignment version cannot be deleted. | Service + DB restrict |
 | BR-E04 | Changing the teacher of a class-subject ends the current active assignment (`active = false`, `ended_at` set) and creates a new active assignment version in one transaction. Old lessons keep the old assignment; affected Drafts become stale; Published and Archived lessons are unchanged. | Service + DB-06 |
 | BR-E05 | A teacher-unavailability row forbids that teacher from teaching in that time slot. No row means available. Duplicate rows for the same teacher and slot are rejected. | DB + Service + Solver |
 | BR-E06 | The per-teacher daily hour limit is hard across all classes and periods on the same day when set; blank imposes no daily limit. | Solver + Service |
-| BR-E07 | The global weekly teaching-hour limit is a soft warning: a teacher whose scheduled/assigned weekly hours exceed the configured limit is reported and penalised, but solving, saving and publishing are never blocked. | Solver + Service |
+| BR-E07 | The weekly teaching-hour limit is **hard**. The global limit is configurable (default 16 periods/week, range 1–35); each teacher may have an approved `max_hours_per_week` override (1–35). A teacher's effective weekly limit is the override when present, otherwise the global limit. No solved, manually edited or published timetable may place a teacher above the effective limit (H-09); exceeding it blocks the placement/publish rather than producing a warning. | DB + Solver + Service |
 | BR-E08 | Teacher `weeklyHours` for an academic year is the sum of `weekly_hours` of curriculum entries across the teacher's ACTIVE assignments; `classesCount` is the number of distinct classes among those active assignments. Both are derived and year-scoped. | Service read model |
 | BR-E09 | Class staffing rows are the class's curriculum entries left-joined to the active teaching assignment for the class-subject; each row exposes assignmentId (nullable), coefficient, weekly hours and assigned teacher. Unstaffed subjects have no assignmentId and block readiness. | Service read model |
 | BR-E10 | Inactive assignment versions never contribute to current staffing or teacher load; they remain only as history for lessons and published/archived records. | Service |
+| BR-E11 | Staffing shortage diagnostic: for each subject, required weekly periods are compared with teacher capacity under effective hard weekly limits, accounting for teachers whose current assignments exceed their limit. When capacity is insufficient, the system reports the subject and the number of periods that cannot be placed without violating H-09. The diagnostic is shown in readiness/staffing checks and the timetable workspace. | Service + Solver diagnostic |
 
 ### 13.6 Timetables: identity, lifecycle and dates
 
@@ -1551,7 +1558,7 @@ These rules are normative for the backend. **Enforcement** indicates where a rul
 | BR-F02 | Validity: `valid_from` is required, within the academic year, and not after `valid_to` when present; non-null `valid_to` must be within the academic year; blank `valid_to` means until the academic year's end. New-timetable dates are prefilled from the year and editable; derived drafts default as in Section 7.3.7. | Service + DB ordering check |
 | BR-F03 | Only Draft, Published and Archived statuses exist. Drafts are editable/deletable; Published and Archived timetables are read-only and never deleted. Editing a Published timetable creates a new Draft derived from it (copying lessons and locks); the source remains Published until replacement is published. | DB + Service |
 | BR-F04 | Published timetables of the same academic year must never overlap in effective date range. The database exclusion constraint enforces this; a publish blocked by it returns 409. | DB |
-| BR-F05 | Publishing requires: Draft status; no solve running; zero unplaced lessons; hard rules H-01–H-08 valid; draft fresh; dates valid; and any overlap with a Published timetable resolved by explicit replacement confirmation. A partial draft can never be published. | Service |
+| BR-F05 | Publishing requires: Draft status; no solve running; zero unplaced lessons (H-10); hard rules H-01–H-09 valid (including the teacher weekly hard limit); draft fresh; dates valid; and any overlap with a Published timetable resolved by explicit replacement confirmation. A partial draft can never be published. | Service |
 | BR-F06 | On replacement publication of Draft D over overlapping Published timetable P: `D.valid_from` must be strictly later than `P.valid_from`; P's `valid_to` becomes the day before `D.valid_from`, P becomes Archived with `archived_at`, and D becomes Published in the same transaction. If D derives from a still-Published source with no overlap, that source is archived with its validity unchanged. Archived records retain lessons, score and absences. A replacement starting on or before P's valid-from returns 409. | Service + DB |
 | BR-F07 | Every curriculum entry of every class in the timetable's academic year requires exactly `weekly_hours` lesson occurrences, each representing one period. Occurrences are generated at draft creation/refresh; every required hour has a row even when unplaced. | Service |
 
@@ -1564,22 +1571,22 @@ These rules are normative for the backend. **Enforcement** indicates where a rul
 | BR-F10 | No room clash: in one timetable, a room has at most one placed lesson per time slot. A placed lesson has one time slot and one room; unplaced lessons have both null. | DB unique + Solver + Service |
 | BR-F11 | A placed lesson cannot use a time slot marked unavailable for its teacher. | Solver + Service |
 | BR-F12 | Room rule: a lesson whose curriculum entry has a required room type uses a room of that type; otherwise it uses the class's home room. Every class must have a home room before solving. Room capacity is not checked. | Solver + Service |
-| BR-F13 | For each teacher and day, placed periods cannot exceed the teacher's non-null daily limit. | Solver + Service |
+| BR-F13 | For each teacher and day, placed periods cannot exceed the teacher's non-null daily limit (H-08). For each teacher across the week, total placed periods cannot exceed the effective hard weekly limit: per-teacher `max_hours_per_week` override or global `weekly_hours_limit` (default 16) (H-09). | Solver + Service |
 | BR-F14 | Only enabled time slots may hold placed lessons. | Solver + Service |
 | BR-F15 | Every lesson occurrence must be placed before publishing. Every unplaced occurrence has null slot/room and a reason; any unplaced occurrence blocks publishing. | Service + Solver |
 | BR-F16 | Soft rules are: class gaps (first priority), teacher gaps (second priority), heavy subjects early, and spreading subject hours across days. They are combined as weighted objectives with configurable positive weights; exact measures, formula and default weights remain open (Q3/Q4) and must not be invented by the team. | Solver + Service |
 | BR-F17 | A subject is heavy for a curriculum entry when that entry's coefficient is strictly greater than the configured `heavy_subject_coefficient_threshold`. The threshold value is not confirmed (Q2). | Service + Solver |
-| BR-F18 | Weekly-limit warning (BR-E07) is included in the soft score and warning list; it never blocks saving, solving or publishing. | Solver + Service |
+| BR-F18 | Teacher weekly limit (BR-E07/H-09) is a hard rule, not a soft score criterion. Staffing shortfalls are reported by subject and missing period count (BR-E11) before/with solving; they are never converted into a non-blocking penalty. | Solver + Service |
 | BR-F19 | A solve targets a budget of up to 120 seconds and returns the best feasible solution found within the budget. Optimality is not guaranteed. | Solver |
-| BR-F20 | Unplaced reasons use stable categories with context (TEACHER_UNAVAILABLE, DAILY_LIMIT, CLASS_SLOT_SHORTAGE, ROOM_TYPE_UNAVAILABLE, LOCKED_CONFLICT, NO_COMMON_SLOT) so the Administrator can act on them. | Solver + Service |
-| BR-F21 | A timetable's score is saved with total score, per-criterion measures, weekly-limit warnings, settings/weights snapshot and calculated time. It is recomputed after every solve, refresh or manual edit. A completed run with no full placement saves the best partial score. Settings changes apply only to later solves/recalculations, never rewriting archived scores. | Service |
+| BR-F20 | Unplaced reasons use stable categories with context (TEACHER_UNAVAILABLE, DAILY_LIMIT, CLASS_SLOT_SHORTAGE, ROOM_TYPE_UNAVAILABLE, LOCKED_CONFLICT, NO_COMMON_SLOT) so the Administrator can act on them; weekly-limit staffing shortages are reported separately by subject and period count (BR-E11). | Solver + Service |
+| BR-F21 | A timetable's score is saved with total score, per-criterion S-01–S-04 measures, settings/weights snapshot and calculated time. It is recomputed after every solve, refresh or manual edit. A completed run with no full placement saves the best partial score. Settings changes apply only to later solves/recalculations, never rewriting archived scores. | Service |
 | BR-F22 | At most one solve run may be active per timetable. The draft is edit-locked while running; edits, another solve and publish are rejected until it finishes. Results are applied atomically; failure/interruption leaves the previous draft state intact. If inputs changed before results are saved, the result is discarded as stale. | Service |
 | BR-F23 | Before solving, readiness checks TS-01–TS-10 must pass. Failures block the run and list reasons with links to fix them; combinatorial feasibility (TS-11) is determined by the solver. | Service |
 | BR-F24 | A draft is stale when its required occurrences or active assignments no longer match current curriculum, staffing, home rooms, room requirements or relevant settings. Stale drafts cannot be solved or published. Refresh re-syncs occurrences, preserves placements/locks that remain valid, unplaces affected occurrences with a reason and recomputes score. Published/Archived are untouched. | Service |
-| BR-F25 | Manual move/place is allowed only on a Draft with no active run, only for an unlocked lesson, and only to an enabled compatible slot/room. It must satisfy BR-F08–BR-F14; an occupied target or any violation rejects the move with no change. A valid move clears the unplaced reason when applicable and refreshes score/warnings. | Service |
+| BR-F25 | Manual move/place is allowed only on a Draft with no active run, only for an unlocked lesson, and only to an enabled compatible slot/room. It must satisfy BR-F08–BR-F14; an occupied target or any violation (including H-09 weekly limit) rejects the move with no change. A valid move clears the unplaced reason when applicable and refreshes score. | Service |
 | BR-F26 | A lesson can be locked only when placed and only in a Draft; an unplaced lesson cannot be locked. Locked lessons are fixed for the solver and cannot be moved manually until explicitly unlocked. Derived drafts copy lock flags. | Service + Solver |
 | BR-F27 | Published and Archived timetables cannot be re-solved, edited or deleted directly; only a new draft derived from a Published timetable can change future lessons. | Service |
-| BR-F28 | Solver settings are a single required record; all weights, the weekly warning limit and heavy-subject threshold must be positive, and solve time limit must be an integer from 1 to 120 seconds. Missing or invalid settings block solving. | DB + Service |
+| BR-F28 | Solver settings are a single required record; all weights and the heavy-subject threshold must be positive, the weekly hard limit must be an integer from 1 to 35 (default 16), and solve time limit must be an integer from 1 to 120 seconds. Missing or invalid settings block solving. | DB + Service |
 | BR-F29 | Every schedule mutation (solve result, move, lock/unlock, refresh, publish, replacement) is atomic and version-checked. Concurrent conflicting changes return 409 and leave one consistent winning state. | Service + DB |
 
 ### 13.8 Absences
@@ -1606,8 +1613,9 @@ These rules are normative for the backend. **Enforcement** indicates where a rul
 | Class name / capacity | Name required max 50, unique in year; capacity null or positive integer | BR-D01 |
 | Student names / birth date / birth place | First and last name required max 100; birth date optional; birth place optional max 100 | Service |
 | Enrollment status | ACTIVE, PASSED, REPEATED, LEFT | BR-D02 |
-| Teacher names / email / daily limit | Names required max 100; email optional valid max 150 unique; daily limit null or 1–7 | BR-E01 |
-| Curriculum coefficient / weekly hours / room type | Coefficient > 0, numeric with at most one decimal; weekly hours positive integer; room type optional from list | BR-C01 |
+| Teacher names / email / daily limit / weekly override | Names required max 100; email optional valid max 150 unique; daily limit null or 1–7; weekly overtime override null or 1–35 | BR-E01 |
+| Curriculum coefficient / weekly hours / room type | Coefficient > 0, numeric with at most one decimal; weekly hours positive integer (Sport is 2 periods/week; totals are not padded); room type optional from list | BR-C01, D14 |
+| Solver weights / weekly hard limit / heavy threshold / time limit | Weights positive integers; weekly hard limit integer 1–35 (default 16); heavy threshold positive; solve time limit 1–120 | BR-F28 |
 | Timetable name / validity | Name required max 100; valid-from required; valid-to optional; both inside academic year | BR-F01, BR-F02 |
 | Timetable status / enrollment status / absence status | Only the enum values defined in this document | DB |
 | Absence note | Optional text; maximum length not yet confirmed (Q11) | BR-G01 |
@@ -1700,14 +1708,14 @@ Phases are ordered by dependency. Durations are deliberately omitted until the t
 
 | Phase | Scope | Depends on | Key deliverables | Exit gate |
 |---|---|---|---|---|
-| **P0 · Solver prototype and decision lock** | Time-boxed, throwaway Timefold prototype using a small fictional dataset (2–3 classes, curriculum, teachers, unavailability, rooms, enabled slots) and the rules in Section 7.3. Resolve open questions that change the domain model (thresholds/weights may remain configurable). | None | Prototype report: problem model, hard constraints working, soft-rule experiments, partial-solution reasons, runtime benchmark within 120 s budget; updated decision log. | A full and a deliberately impossible instance both behave correctly; the team accepts the constraint model and scoring hooks before production scheduling work starts. |
+| **P0 · Solver prototype and decision lock** | Time-boxed, throwaway Timefold prototype using fictional datasets (curriculum with Sport 2h and no padding, teachers, unavailability, rooms, enabled slots) and the rules in Section 7.3: hard rules H-01–H-09 (including the hard teacher weekly limit with per-teacher override), soft rules S-01–S-04, and subject-shortage reporting. Resolve open questions that change the domain model (weights/thresholds may remain configurable). | None | Prototype report: problem model, hard constraints working, soft-rule experiments, partial-solution reasons, staffing-shortage check, runtime benchmark within 120 s budget; updated decision log. | A full and a deliberately impossible instance both behave correctly; the team accepts the constraint model and scoring hooks before production scheduling work starts. |
 | **P1 · Platform and access** | Docker Compose, PostgreSQL, Flyway baseline and forward-migration process, error envelope, health endpoint, Administrator environment seed, login/session/logout, CSRF, ADMIN guard, frontend app shell and i18n scaffold. | P0 | Running local stack; authentication integration tests; base UI shell; migration pipeline. | Unauthenticated users cannot reach any data; seeded Administrator can log in/out; tests and lint/build pass. |
-| **P2 · Academic setup** | Academic years, levels, streams, subjects, rooms, time slots (enable/disable), room-type list, solver settings; list/dialog pages and validation limits. | P1; P0 for settings shape | CRUD APIs and pages, seeds, validation tests, time-slot grid, settings page. | Reference data can be created and maintained; invalid limits rejected consistently; delete restrictions work. |
-| **P3 · Curriculum and staffing** | Year-scoped curriculum entries with required room type; classes with home rooms and null-aware capacity; teachers, daily limits, unavailability; versioned teaching assignments; class staffing and derived teacher loads. | P2 | Curriculum and staffing APIs/pages; Class detail Staffing tab; load calculations; readiness inputs. | Staffing coverage and teacher weeklyHours/classesCount match hand calculations for a test year; assignment/specialty constraints enforced. |
+| **P2 · Academic setup** | Academic years, levels, streams, subjects, rooms, time slots (enable/disable), room-type list, solver settings (four weights, global hard weekly limit default 16, heavy threshold, solve time); list/dialog pages and validation limits. | P1; P0 for settings shape | CRUD APIs and pages, seeds, validation tests, time-slot grid, settings page. | Reference data can be created and maintained; invalid limits rejected consistently; delete restrictions work. |
+| **P3 · Curriculum and staffing** | Year-scoped curriculum entries with required room type (Sport 2h where present; no padding); classes with home rooms and null-aware capacity; teachers, daily limits, optional weekly overtime override, unavailability; versioned teaching assignments; class staffing, derived teacher loads and per-subject shortage diagnostics under the hard weekly limit. | P2 | Curriculum and staffing APIs/pages; Class detail Staffing tab; load and shortage calculations; readiness inputs. | Staffing coverage, teacher weeklyHours/classesCount and effective weekly limits match hand calculations for a test year; assignment/specialty constraints and H-09 overload reporting enforced. |
 | **P4 · Students and enrollment** | Students page; enrollment create/status/remove; DB partial unique active enrollment and class/year FK; capacity checks; active class; class roster; enrollment history. | P2, P3 (classes) | Students page, Class detail Students tab, enrollment APIs, migration constraints, integration tests. | Active-enrollment and capacity edge cases pass, including concurrent requests; roster and activeClass always agree with stored records. |
-| **P5 · Timetabling engine and workspace** | Draft creation with validity prefill, lesson occurrence generation, readiness checks, async solve run with 120 s budget, Timefold integration, score/warning persistence, partial drafts with reasons, workspace grid (class/teacher/room views), manual edits, lock/unlock, refresh stale draft. | P0, P2 (settings/time slots), P3 | Draft lifecycle APIs, solver adapter, workspace page, score panel, unplaced panel, tests for hard/soft rules and partial outcomes. | A full timetable and a partial draft can be generated from real setup data; manual edits enforce hard rules; locks hold across re-solve; score and reasons are saved. |
+| **P5 · Timetabling engine and workspace** | Draft creation with validity prefill, lesson occurrence generation, readiness checks, async solve run with 120 s budget, Timefold integration (H-01–H-09, S-01–S-04), score persistence, staffing-shortage check, partial drafts with reasons, workspace grid (class/teacher/room views), manual edits, lock/unlock, refresh stale draft. | P0, P2 (settings/time slots), P3 | Draft lifecycle APIs, solver adapter, workspace page, score panel, staffing check, unplaced panel, tests for hard/soft rules and partial outcomes. | A full timetable and a partial draft can be generated from real setup data; manual edits enforce hard rules including H-09; locks hold across re-solve; score and reasons are saved. |
 | **P6 · Publish, replace and history** | Publish gates, replacement confirmation, ending/archiving old timetables, DB exclusion constraint, read-only published/archived workspaces, “Edit as new draft”, immutable history, score snapshots. | P5 | Publish/replace APIs and UI, archive views, constraint migration, concurrency tests. | Published dates never overlap under normal and concurrent tests; replacing ends and archives the old timetable; published/archived records cannot be edited directly. |
-| **P7 · Overview and absences** | Simple year-scoped Overview (counts, coverage, timetable status, readiness alerts, warnings); absence schema/API/page for per-student per-lesson records with eligibility checks. | P4, P6 | Overview page, absence migration/API/UI, validation and counts. | Overview matches source data; absences can be recorded, edited and deleted only for eligible lessons/dates/enrollments; enrollment with absences cannot be deleted. |
+| **P7 · Overview and absences** | Simple year-scoped Overview (counts, coverage, timetable status, readiness alerts, subject-shortage/overload alerts); absence schema/API/page for per-student per-lesson records with eligibility checks. | P4, P6 | Overview page, absence migration/API/UI, validation and counts. | Overview matches source data; absences can be recorded, edited and deleted only for eligible lessons/dates/enrollments; enrollment with absences cannot be deleted. |
 | **P8 · Hardening and V1 release** | Full acceptance run (Section 16), security review, accessibility pass, performance and scale check, backup/restore drill, migration test on a copy of school data, UAT with the school, production deployment checklist. | P1–P7 | Test reports, UAT sign-off, runbook, backup evidence, release candidate. | All V1 acceptance criteria pass; no severity-1/2 defects open; rollback/restore path proven; login verified before any production exposure. |
 | **L1 · Grades (Later)** | Terms, assessments, grades, grading rules and report views. | V1 release; grading rules agreed | Separate design addendum, schema migration, APIs/pages. | Not part of V1 acceptance. |
 | **L2 · Teacher/student access (Later)** | Additional roles and scoped self-service views. | V1 identity extension; permission design | Role model, scoped endpoints/pages, audit. | Not part of V1 acceptance. |
@@ -1743,7 +1751,7 @@ Each criterion is pass/fail and is verified through the API and, where a page is
 | AC-10 | A time slot used by a placed lesson in a Draft is disabled; then an unused slot is disabled; then an Archived-only slot is considered. | The used Draft/Published slot is blocked with 409 and the referencing timetable/lesson; the unused slot disables successfully. Archived history alone does not block disabling because Archived timetables are read-only. | BR-B06 |
 | AC-11 | A room is created, referenced by a class or lesson, and deletion is attempted. | Capacity is accepted as information only; room type is validated from the list; referenced room deletion is blocked with 409 and the blocking reference. | BR-B04, BR-B07, BR-B08 |
 | AC-12 | The Administrator adds curriculum entries for two academic years and different streams. | Entries are unique per year + level + stream + subject; positive coefficient and weekly hours save; optional room type saves; a duplicate tuple or non-positive value is rejected. The same subject may exist in another year or stream. | BR-C01, BR-C02 |
-| AC-13 | Solver settings are missing or contain an invalid value; then valid values are saved. | Missing/invalid settings block solving with a readiness notice; valid positive weights, weekly limit and heavy threshold plus a solve time of 1–120 save as the single record. | BR-F28 |
+| AC-13 | Solver settings are missing or contain an invalid value; then valid values are saved. | Missing/invalid settings block solving with a readiness notice; valid positive weights, weekly hard limit 1–35 (default 16) and heavy threshold plus a solve time of 1–120 save as the single record. | BR-F28 |
 
 ### 16.4 People, enrollment and staffing
 
@@ -1756,21 +1764,21 @@ Each criterion is pass/fail and is verified through the API and, where a page is
 | AC-18 | A class with capacity 1 already has one ACTIVE student; a new ACTIVE enrollment and a reactivation are attempted, including concurrently. | Only one succeeds; the other receives 409. A class with null capacity never reports full and accepts eligible active enrollments. | BR-D04, BR-D09 |
 | AC-19 | An ACTIVE enrollment is changed to PASSED, REPEATED or LEFT; a non-ACTIVE enrollment is changed back to ACTIVE when eligible. | The active roster, active class and seat availability update immediately. Reactivation re-checks single-active and capacity. Changing between non-ACTIVE statuses needs no capacity check. | BR-D05, BR-D08 |
 | AC-20 | Removal of an enrollment with no absences is attempted; then removal of one referenced by an absence. | The unreferenced enrollment is deleted and the seat freed; the referenced one is blocked with 409 and a suggestion to change status. Student, class and year of an existing enrollment cannot be changed. | BR-D06, BR-D10 |
-| AC-21 | A teacher is created with a specialty, optional daily limit, and then edited; a subject change is attempted while assigned. | Daily limit accepts blank (no limit) or 1–7 only; duplicate email is rejected; changing specialty while any active assignment exists is refused with 409. | BR-E01, BR-E03 |
-| AC-22 | A teacher is assigned to a subject/class; then the teacher is changed; then teacher load and class staffing are read. | Only a teacher specialised in the subject and a subject in the class curriculum can be assigned; one ACTIVE assignment per class-subject exists. Changing the teacher ends the old version and creates a new ACTIVE version; old lessons keep the old assignment. Weekly hours, classes count and staffing coverage match hand calculations from ACTIVE assignments. | BR-E02, BR-E04, BR-E08–BR-E10 |
+| AC-21 | A teacher is created with a specialty, optional daily limit, optional weekly overtime override, and then edited; a subject change is attempted while assigned. | Daily limit accepts blank (no limit) or 1–7 only; weekly override accepts blank (global limit) or 1–35 only; duplicate email is rejected; changing specialty while any active assignment exists is refused with 409. | BR-E01, BR-E03 |
+| AC-22 | A teacher is assigned to a subject/class; then the teacher is changed; then teacher load and class staffing are read. | Only a teacher specialised in the subject and a subject in the class curriculum can be assigned; one ACTIVE assignment per class-subject exists. Changing the teacher ends the old version and creates a new ACTIVE version; old lessons keep the old assignment. Weekly hours, classes count, effective hard weekly limit and staffing coverage match hand calculations from ACTIVE assignments; any subject capacity shortfall is reported with its missing periods. | BR-E02, BR-E04, BR-E08–BR-E11 |
 
 ### 16.5 Timetabling, scoring and draft editing
 
 | ID | Given / when | Then | Ref. |
 |---|---|---|---|
 | AC-23 | A timetable draft is created for AY1 with prefilled dates, and dates are edited within the year. | The draft opens with all required lesson occurrences for every class of AY1; count per class-subject equals curriculum weekly hours; all are unplaced initially. Valid date edits save; invalid dates are rejected. | BR-F01, BR-F02, BR-F07 |
-| AC-24 | Generate is clicked while a class lacks a home room, a class-subject is unstaffed, settings are missing, a locked lesson is invalid, or a class has more weekly hours than enabled slots. | No solve starts; a blocking checklist identifies each failed TS check with a navigation link; the draft is unchanged. | TS-01–TS-10, BR-F23 |
+| AC-24 | Generate is clicked while a class lacks a home room, a class-subject is unstaffed, settings are missing, a locked lesson is invalid, a teacher's assigned weekly hours exceed the effective hard limit, or a class has more weekly hours than enabled slots. | No solve starts; a blocking checklist identifies each failed TS check with a navigation link, including the short subject and missing period count when staffing is insufficient; the draft is unchanged. | TS-01–TS-10, BR-F23, BR-E11 |
 | AC-25 | Generate is clicked on a ready draft. | The API returns 202 and a RUNNING run; the workspace shows elapsed/running state; edits, another solve and publish on that draft are blocked. The solve uses the stored inputs and settings and ends within about 120 seconds with the best solution found. | BR-F19, BR-F22, NFR-04 |
-| AC-26 | A full solve completes and its placements are inspected. | Every occurrence is placed; there are no class, teacher or room clashes, no disabled slot, no teacher-unavailable slot, no daily-limit breach, and every room is either matching the required room type or the class home room. Room capacity is not a constraint. | H-01–H-08, BR-F08–BR-F14 |
-| AC-27 | A completed solve's score is inspected and the app restarted. | The score persists with total, each criterion, weekly-limit warnings and a snapshot of weights/threshold/settings. Recalculation after a manual move matches the saved structure; settings later changed do not rewrite the saved snapshot. | BR-F17, BR-F18, BR-F21, BR-F28 |
-| AC-28 | A solve ends with some occurrences unplaced. | The best partial placement, score and warnings save; each unplaced occurrence has null slot/room and a reason code with context; zero unplaced is false and Publish is disabled with an explanation. | BR-F15, BR-F20, J4 |
+| AC-26 | A full solve completes and its placements are inspected. | Every occurrence is placed; there are no class, teacher or room clashes, no disabled slot, no teacher-unavailable slot, no daily-limit breach, no teacher above the effective weekly hard limit, and every room is either matching the required room type or the class home room. Room capacity is not a constraint. | H-01–H-09, BR-F08–BR-F14, BR-E07 |
+| AC-27 | A completed solve's score is inspected and the app restarted. | The score persists with total, each soft criterion S-01–S-04 and a snapshot of weights/threshold/settings; no weekly-limit warning list exists because H-09 is hard. Recalculation after a manual move matches the saved structure; settings later changed do not rewrite the saved snapshot. | BR-F17, BR-F21, BR-F28 |
+| AC-28 | A solve ends with some occurrences unplaced. | The best partial placement, score and staffing diagnostics save; each unplaced occurrence has null slot/room and a reason code with context; zero unplaced is false and Publish is disabled with an explanation. | BR-F15, BR-F20, BR-E11, J4 |
 | AC-29 | A solve fails/is interrupted; separately, inputs change before a completed result is saved. | On failure, prior placements and score remain, the edit lock is released and the UI offers Retry. If inputs changed, the result is discarded as stale, prior state remains and the Administrator is told to refresh. | BR-F22, Figure 7.3b |
-| AC-30 | An unlocked placed lesson is moved to a free compatible slot/room; separately, it is moved to a conflicting or incompatible target. | The valid move saves, refreshes score/warnings and persists. The invalid move is rejected with the conflicting rule, and the grid and score are unchanged. | BR-F25 |
+| AC-30 | An unlocked placed lesson is moved to a free compatible slot/room; separately, it is moved to a conflicting or incompatible target, including a target that would put its teacher above the effective weekly hard limit. | The valid move saves, refreshes score and persists. The invalid move is rejected with the conflicting rule (for example H-09 weekly limit), and the grid and score are unchanged. | BR-F25, H-09 |
 | AC-31 | A placed lesson is locked, then a move is attempted, then Generate is run. | The direct move is refused until Unlock. Re-solving keeps the locked lesson in place while rearranging unlocked occurrences. An unplaced lesson cannot be locked. | BR-F26, D11 |
 | AC-32 | Curriculum/staffing/room data changes after a draft was saved, making it stale; then Refresh is used. | Solve and Publish are blocked as stale. Refresh re-syncs occurrences with current inputs, preserves placements/locks that remain valid, unplaces affected ones with reasons, recalculates score and leaves Published/Archived untouched. | BR-F24, TS-10 |
 | AC-33 | A partial draft is fixed so all occurrences are placed, and settings are changed afterwards. | The draft becomes complete and publishable after revalidation; the stored score uses the prior settings snapshot until the next solve or edit recalculates it. | BR-F21, BR-F05 |
@@ -1789,7 +1797,7 @@ Each criterion is pass/fail and is verified through the API and, where a page is
 
 | ID | Given / when | Then | Ref. |
 |---|---|---|---|
-| AC-39 | Overview is opened for AY1 and compared with source data. | Active students, teachers, classes, staffing coverage (staffed curriculum subjects / required), current Published timetable, open drafts, validity, full/partial state, unplaced count, score summary, weekly-limit warnings and readiness alerts match the stored records for AY1 only. Changing year updates the snapshot. | Section 5.2 P02, J2 |
+| AC-39 | Overview is opened for AY1 and compared with source data. | Active students, teachers, classes, staffing coverage (staffed curriculum subjects / required), current Published timetable, open drafts, validity, full/partial state, unplaced count, score summary, subject shortages under the hard weekly limit/overloaded teachers and readiness alerts match the stored records for AY1 only. Changing year updates the snapshot. | Section 5.2 P02, J2, BR-E11 |
 | AC-40 | On a date covered by Published TT1, the Administrator records an absence for an ACTIVE student in TT1's class for a placed lesson whose weekday matches the date. | The absence saves with the chosen JUSTIFIED/UNJUSTIFIED status and optional note, plus server-set Administrator and timestamp. No record means “not marked absent”. | BR-G01–BR-G03, BR-G06 |
 | AC-41 | Absence is attempted for a Draft or unplaced lesson, a date outside validity, a date on the wrong weekday, an inactive student, a student of another class/year, or a duplicate student/lesson/date. | Each is rejected with the specific reason and no new record; the dialog stays open or offers the existing record. | BR-G02–BR-G04 |
 | AC-42 | Existing absence is edited (status/note) or deleted; then the student's enrollment is changed to LEFT and later the timetable is archived. | Edit/delete succeeds only for the Administrator and never changes placements or score. The absence remains linked after status change/archival; deletion of the enrollment is blocked while the absence exists. | BR-G04–BR-G06, BR-D06 |
@@ -1817,14 +1825,14 @@ The decisions in Section 1.6 are settled and are not reopened by this list. The 
 
 | ID | Topic | Open question | Provisional assumption in this design | Decide before / impact if changed |
 |---|---|---|---|---|
-| Q-01 | Weekly teaching-hour limit | What is the numeric weekly limit per teacher? Is a teacher warned when equal to the limit or only when strictly above it? | Strictly above a configurable positive limit is a warning and soft penalty; no numeric value is chosen. | P2 settings seed; P0/P5 scoring. Changing the boundary changes BR-E07, S-05 and BR-F18. |
+| Q-01 | Weekly teaching-hour limit and overtime override | D02 settles the global hard limit (default 16, configurable 1–35) and the optional per-teacher override (1–35). Remaining question: must an approved overtime override record a reason, approver or expiry date, or is a plain nullable numeric override on the teacher sufficient for V1? | A plain optional `max_hours_per_week` field on teacher master data is sufficient; there is no separate approval/expiry record or history in V1. The global default is 16; exceeding the effective limit is a hard violation (H-09), never a warning. | P2/P3 teacher and settings UI. If an approval audit trail or expiry is required, add fields/table and update BR-E01/BR-E07/H-09. |
 | Q-02 | Heavy subject threshold | What coefficient value makes a subject heavy, and is the comparison `>` or `>=`? | Strictly greater than the configured positive `heavy_subject_coefficient_threshold`; no numeric value is chosen. | P2 settings seed; P0/P5 scoring. Changes BR-F17, S-03 and parameters. |
 | Q-03 | Soft-rule weights | What default weights and relative magnitude should be seeded? Is “class gaps first, then teacher gaps” a strict lexicographic order or only larger weights? | All four weights are positive and configurable; class gaps should outrank teacher gaps in calibration, but no numeric defaults are invented. | P0 prototype calibration; P2 settings defaults. Changes solver objective and UI defaults. |
 | Q-04 | Gap definitions | Exactly how is a class gap and a teacher gap measured? Are idle periods only between first and last lesson, or do late arrivals/early finishes also count? Does the 13:00–14:00 lunch break count as a gap? | The system minimises idle periods in each class's and teacher's day; the precise measure and lunch treatment are not fixed. | P0 scoring model; P5 score API/UI. Changes BR-F16 and S-01/S-02. |
 | Q-05 | Heavy-subject earliness | How is “early” measured and aggregated across occurrences and classes (for example by period index, morning preference, or average position)? | Heavy-subject lessons prefer earlier periods; no formula is fixed. | P0 scoring model; P5 score presentation. Changes BR-F16 and S-03. |
 | Q-06 | Subject spread | How is “spread across days” measured (distinct days, repeated same-day count, both)? Does it apply per class-subject only? | Occurrences of a class-subject prefer different days over clustering; no formula is fixed. | P0 scoring model; P5 score presentation. Changes BR-F16 and S-04. |
 | Q-07 | Lab/special-room split | Should a subject with lab work use the lab for all weekly hours, or split hours between a normal room and a lab? | V1 applies the entry's required room type to every occurrence; no split field exists (D13). If a split is required, the curriculum model and V1 scope must be revisited. | P3/P5; data model and UI. Changes BR-C05, H-07 and lesson generation. |
-| Q-08 | Official streams and curriculum | What are the final stream codes/names and the official curriculum for every academic year, level and stream (subjects, coefficients, weekly hours, room requirements)? | The seeded stream list is provisional and all values in Section 11 are fictional placeholders. The school supplies official data before real setup/UAT. | P2/P3 data loading and P8 UAT. Does not change code if limits hold. |
+| Q-08 | Official streams and curriculum | What are the final stream codes/names and the official curriculum for every academic year, level and stream (subjects, coefficients, weekly hours, room requirements) beyond the confirmed Sport 2h and no-padding rule (D14)? | The seeded stream list is provisional and all values in Section 11 are fictional placeholders. Sport is 2 periods per class per week and other subjects are never padded to a fixed total; the school supplies the remaining official values before real setup/UAT. | P2/P3 data loading and P8 UAT. Does not change code if limits hold. |
 | Q-09 | Room types and inventory | What is the final room-type vocabulary, and which rooms exist for each type? Are the four schema candidates final? | Room types are a controlled application list seeded/migrated in V1; existing candidates are provisional. No separate room-type CRUD page is planned. | P2 reference setup and P5 room constraints. Changes BR-B08, P14, H-07 and TS-07. |
 | Q-10 | Non-teaching days | Besides Sunday–Thursday, are there holidays, exam days or other non-teaching dates that must exclude solving and absence entry? | No holiday calendar entity exists; solving uses enabled weekly slots and absence eligibility uses timetable validity plus weekday. | P5/P7. If a calendar is required, add a V1 calendar entity, readiness/absence checks and possibly solver input. |
 | Q-11 | Same-day/retroactive replacement | Must an Administrator be able to correct a timetable immediately (same valid-from as the current Published one) or backdate a replacement? If so, what should happen to already-recorded absences? | Replacement requires valid-from strictly later than the Published source's valid-from; the old one is archived and ends the day before. No retroactive rewrite. | P6 lifecycle and P7 absence history. Changes BR-F06, Section 7.3.7, DB-07 usage and UI messaging. |
@@ -1858,6 +1866,7 @@ These are the working assumptions that make the design concrete. They are not ad
 | AS-10 | Later-phase tables that exist in the baseline schema (for example terms, assessments, grades) are not part of the V1 application surface and are not exposed by V1 pages or APIs. | Section 1.3, Section 9.6, Appendix A |
 | AS-11 | Application timestamps are stored in UTC and displayed in a configured school time zone; calendar dates are not shifted by time-zone conversion. | Section 3.6, 9.1 |
 | AS-12 | The “proposed” numeric NFRs are targets for verification, not committed service levels until confirmed under Q-19. | Section 14, AC-46 |
+| AS-13 | A class's total weekly periods is the sum of its curriculum entries and is never padded to a fixed target such as 30 periods; the fictional P0-2 heavy-load scenarios use 28 periods per class with Sport 2h. | D14, Section 7.3.1, Section 11 |
 
 ## Appendix A. Current implementation versus target
 
@@ -1872,11 +1881,11 @@ The repository is a Spring Boot 4 / Java 21 backend, a React 19 / Vite frontend 
 | Area | What exists now |
 |---|---|
 | Platform and local stack | Local `compose.yaml` with `db`, `backend`, `frontend`; Nginx frontend proxy; backend Flyway/JPA startup; production `compose.prod.yaml` with Caddy exists as configuration but is not approved for deployment until authentication exists. |
-| Database baseline | `V1__init.sql` creates academic years, levels, streams, subjects, curriculum, rooms, classes, students, enrollments, teachers, teaching assignments, timetables, time slots, lessons, teacher availability, subject room requirements, terms, assessments and grades; seeds three levels, eleven streams and 35 time slots; includes a Published-overlap exclusion constraint. |
+| Database baseline | `V1__init.sql` creates academic years, levels, streams, subjects, curriculum, rooms, classes, students, enrollments, teachers, teaching assignments, timetables, time slots, lessons, teacher availability, subject room requirements, terms, assessments and grades; seeds three levels, eleven streams and 35 time slots only (no subjects, curriculum, teachers, classes or timetable rows); includes a Published-overlap exclusion constraint. Audit: no `SPORT` row or Sport=4h assumption exists in the seed; `curriculum.weekly_hours` is a generic positive integer and the seed sets no subject hours. |
 | Academic setup CRUD (backend + UI) | REST CRUD and pages for academic years, levels, streams, subjects and rooms. Academic-year labels/date checks, unique codes, level `orderNo ≥ 1`, class/enrollment capacity nullable = unlimited, stream/subject length limits. |
 | Students and classes | Students page and backend CRUD; Classes page with academic-year/level/stream filters, capacity-null display, home-room selection; Class detail with Overview, Students and Staffing tabs. |
 | Enrollment operations | Backend list/get/create/update/delete plus frontend enroll dialog, status changes and removal. Service checks duplicate class enrollment, at most one ACTIVE per year and finite class capacity; null capacity is unlimited. |
-| Teachers and staffing | Teacher page/backend CRUD with one specialty, optional daily limit 1–7, derived weekly hours/classes count for a selected or effective academic year. Class Staffing lets the Administrator assign/change/remove a teacher; backend restricts a teacher to their own subject, one assignment per class-subject and a subject present in the class curriculum. |
+| Teachers and staffing | Teacher page/backend CRUD with one specialty, optional daily limit 1–7, derived weekly hours/classes count for a selected or effective academic year; no weekly limit/override or shortage diagnostic exists in the backend. Class Staffing lets the Administrator assign/change/remove a teacher; backend restricts a teacher to their own subject, one assignment per class-subject and a subject present in the class curriculum. |
 | Curriculum | Backend CRUD and Curriculum page per level + stream with coefficient and weekly hours; total weekly hours displayed against 35; duplicate/positive validation. |
 | Frontend foundation | Authenticated-shell layout is **not** present yet, but the baseline has an app shell, navigation, page header, tables, dialogs, form validation, query cache, loading/empty/error states, toast feedback and a style guide. UI strings are centralised in English. |
 | Operations | Backup and restore scripts, environment template, local/prod Compose configuration, README runbook. |
@@ -1888,13 +1897,13 @@ The repository is a Spring Boot 4 / Java 21 backend, a React 19 / Vite frontend 
 | Identity and access | None. All current API routes are open and there is no login page. | Add `app_user`, environment-seeded Administrator bootstrap, password hashing, session cookie, CSRF, login/logout, `/login` route, route guard, deny-by-default ADMIN filter and 401/403 handling (P1). Production remains blocked until this is verified. |
 | Academic-year scoping | Academic years CRUD and a default “latest start date” resolver in several services. | Add a consistent top-bar year selector and propagate the selected year to all year-scoped pages; confirm empty-state behaviour (Q-17). Ensure curriculum is year-scoped. |
 | Rooms and room types | Room CRUD with `room_type VARCHAR(30)` free text; capacity positive and treated as informational by current services. | Enforce a controlled room-type list, confirm values (Q-09), and apply room type in solving/editing readiness. Existing room capacity is already informational. |
-| Curriculum | CRUD on `curriculum(level_id, stream_id, subject_id, coefficient, weekly_hours)`; UI compares totals with fixed 35. | Add `academic_year_id` and optional `required_room_type`; change uniqueness to include the year; filter UI by year; total should compare with enabled slots, not a fixed 35; define delete restrictions against staffing/lessons; resolve Q-07. |
+| Curriculum | CRUD on `curriculum(level_id, stream_id, subject_id, coefficient, weekly_hours)`; UI compares totals with fixed 35; backend accepts any positive `weekly_hours` and has no Sport-specific constant. Audit found no Sport=4h seed or validation rule because no subject/curriculum rows are seeded at all; Sport=2 and no padding are data-setup rules (D14), not seeded constants. | Add `academic_year_id` and optional `required_room_type`; change uniqueness to include the year; filter UI by year; total should compare with enabled slots, not a fixed 35; define delete restrictions against staffing/lessons; resolve Q-07. |
 | Enrollment and DB invariants | Service-level checks for active uniqueness and capacity; schema has `UNIQUE(student_id, class_id)` and no `academic_year_id`, no partial unique index. Frontend capacity fixes exist. | Add `academic_year_id` with backfill and composite FK to class/year; add DB partial unique index for one ACTIVE per student/year; map constraint violations to 409; disallow changing student/class on update; add absence-aware delete restriction and class row locking for capacity. Current service checks are not the final concurrency guarantee. |
 | Teaching assignments | Table `teaching_assignments` has a hard `UNIQUE(class_id, subject_id)` and no active/version fields; changing teacher updates the row in place. Class staffing shows assignments; teacher load query works. | Add `active`, `created_at`, `ended_at`, partial unique ACTIVE per class-subject and version-on-change semantics; old lessons must keep the old assignment. Implement `F20` staleness. |
 | Teacher availability | Schema has `teacher_availability(id, teacher_id, time_slot_id, available boolean)` but no API/page/solver use. | Target uses per-teacher unavailable slot rows (no row = available) exposed in Teacher detail; migrate or map the baseline table and enforce in readiness/manual edits/solver. |
-| Weekly-hours warning | Assign Teacher dialog shows a warning using a hard-coded frontend constant `WEEKLY_HOURS_LIMIT = 20` with `>=`; backend does not evaluate a global limit. | Replace with the configurable global limit and `>` rule (pending Q-01), evaluate in backend score/warnings, and show warning text only as non-blocking. Do not treat 20 as a school-confirmed value. |
+| Teacher weekly limit and shortage reporting | Audit found the only 20-hour assumption in the main app: frontend `src/lib/constants.js` hard-codes `WEEKLY_HOURS_LIMIT = 20`, `strings.js` says “Over the 20-hour weekly limit”, and `features/classes/AssignTeacherDialog.jsx` flags `weeklyHours >= WEEKLY_HOURS_LIMIT`; backend has no global weekly limit, no per-teacher weekly override, no H-09 validation and no shortage diagnostic. | Remove the hard-coded 20-hour/`>=` assumption. Implement the global configurable hard limit (default 16, 1–35) in `solver_settings`, optional per-teacher `max_hours_per_week` override (1–35), hard H-09 enforcement in solver/readiness/manual edits/publish, and per-subject shortage reporting (subject + missing periods) in readiness/overview/workspace. Do not treat 20 as a school-confirmed value. |
 | Error handling | `GlobalExceptionHandler` returns Spring `ProblemDetail` for 400/404/409/500 with an `errors` list for bean validation and generic 409 for integrity violations. | Align to the Section 14.2 envelope: stable `code`, `fieldErrors`, `traceId`, explicit 403/422/503 mapping and safe details; ensure UI maps these consistently. Current error bodies are close in spirit but not the target contract. |
-| Overview | `/` page is a placeholder with no backend aggregation. | Implement the year-scoped overview endpoint and cards/alerts/links described in P02, sourcing timetable status, coverage, warnings and readiness. |
+| Overview | `/` page is a placeholder with no backend aggregation. | Implement the year-scoped overview endpoint and cards/alerts/links described in P02, sourcing timetable status, coverage, subject-shortage/H-09 overload alerts and readiness. |
 | Teacher/student UI | Teachers page lists CRUD and loads; no unavailability grid. Students page lacks year/status/active-class filters and enrollment-history drawer in the target form. | Add target elements on P03/P04; keep enrollment mutations on Class detail as designed. |
 | Internationalisation | English strings are centralised in a frontend strings module. | Add message resource extraction/keys and RTL-ready logical layout; French/Arabic translations are Later (NFR-10, Q-20). |
 | Baseline schema ahead of UI | `timetables`, `time_slots`, `lessons`, `terms`, `assessments`, `grades`, `subject_room_requirements` exist in `V1__init.sql` but have no services/endpoints/pages. | Do not expose or rely on them as implemented. Evolving scheduling tables requires forward migrations; grades/terms/assessments remain Later and out of V1 UI. |
@@ -1905,13 +1914,14 @@ The repository is a Spring Boot 4 / Java 21 backend, a React 19 / Vite frontend 
 |---|---|---|
 | Login, session and role guard | Section 4, P01, BR-A01–BR-A05, J1 | Backend security configuration, `app_user`, bootstrap seed, password encoder, session/CSRF, auth endpoints/probe, frontend route guard and Login page. |
 | Time-slot management | P16, BR-B05–BR-B06 | `time_slots.enabled`, slot list/update API, Sunday–Thursday × 7 grid UI, enable/disable restrictions, seed migration alignment. |
-| Solver settings | P17, BR-F28, Q-01–Q-03, Q-21 | Singleton `solver_settings`, validation, read/update endpoint and page; readiness failure when absent. |
+| Solver settings | P17, BR-F28, Q-01–Q-03, Q-21 | Singleton `solver_settings` with four weights, global hard weekly limit (default 16, 1–35), heavy threshold and solve time 1–120; validation, read/update endpoint and page; readiness failure when absent. |
+| Teacher weekly override and shortage reporting | P04, P06d, P08, P02, BR-E07, BR-E11, D02 | Optional per-teacher `max_hours_per_week` override (1–35), effective weekly limit display, H-09 overload markers and per-subject shortage reporting (subject + missing periods) across readiness/overview/workspace. |
 | Teacher unavailability | P04, BR-E05 | API/page grid to mark unavailable slots, using target availability semantics. |
-| Timetable lifecycle API and workspace | P07–P08, Section 7.3, BR-F01–BR-F29 | Draft create/list/detail/update/delete, validity defaults, occurrence generation, state/version fields, lineage; workspace page with By class/By teacher/By room grid, lesson cards, unplaced panel, score/warning panel, Publish/Edit-as-new-draft actions. |
-| Timefold solver and readiness | 7.3.1–7.3.5, BR-F08–BR-F23 | Timefold dependency/adapter, problem snapshot, hard constraints H-01–H-08, soft rules S-01–S-05 with configurable weights, readiness checks TS-01–TS-10, async run tracking (≤ 120 s), partial result with reasons, score persistence and settings snapshot. |
+| Timetable lifecycle API and workspace | P07-P08, Section 7.3, BR-F01-BR-F29 | Draft create/list/detail/update/delete, validity defaults, occurrence generation, state/version fields, lineage; workspace page with By class/By teacher/By room grid, lesson cards, unplaced panel, score panel, staffing check and teacher weekly-load panel, Publish/Edit-as-new-draft actions. |
+| Timefold solver and readiness | 7.3.1–7.3.5, BR-F08–BR-F23, BR-E07, BR-E11 | Timefold dependency/adapter, problem snapshot, hard constraints H-01–H-09 (including the teacher weekly hard limit with per-teacher override), soft rules S-01–S-04 with four configurable weights, subject-shortage reporting, readiness checks TS-01–TS-10, async run tracking (≤ 120 s), partial result with reasons, score persistence and settings snapshot. |
 | Manual edits, locks and refresh | 7.3.6, BR-F24–BR-F26 | Move/place/unplace validation, lock/unlock, stale detection and refresh, optimistic concurrency, score recalculation. |
 | Publish, replace, archive | 7.3.7, Section 8.1, BR-F03–BR-F06 | Publish gate service/API/UI, confirmation, transaction ending/archiving old timetable, derived draft flow, DB exclusion usage, archive browsing, read-only enforcement. |
-| Timetable score and warning persistence | 9.2, BR-F21 | `timetable_score` entity/migration and write/read integration with solve/manual edits. |
+| Timetable score persistence | 9.2, BR-F21 | `timetable_score` entity/migration and write/read integration with solve/manual edits. |
 | Absence management | P09, 7.4, BR-G01–BR-G06 | `absence` entity/migration, eligibility queries over Published/Archived lessons, duplicate protection, create/edit/delete API/page, audit fields, absence-aware enrollment deletion, Overview counts. |
 | Overview backend and page | P02, J2, AC-39 | Year-scoped aggregate service/endpoint and real Overview page replacing the placeholder. |
 | Later features | Section 1.3, Section 9.6 | Grades/terms/assessments UI and rules; Teacher and Student access; half groups; 4-hour lab blocks. The baseline tables for terms/assessments/grades are not a V1 feature. |
@@ -1926,17 +1936,19 @@ This list is a migration checklist, **not** SQL to run. Every change requires it
 | `curriculum` | Add `academic_year_id` and nullable `required_room_type`; replace unique `(level_id, stream_id, subject_id)` with `(academic_year_id, level_id, stream_id, subject_id)`; backfill year before making non-null. |
 | `classes` | Add unique `(id, academic_year_id)` to support enrollment's composite foreign key; preserve existing year/name uniqueness. |
 | `enrollments` | Add `academic_year_id`, backfill from class, make non-null, add composite FK to class/year and partial unique index on `(student_id, academic_year_id) WHERE status = 'active'`; check existing data for duplicates before creating the index and resolve through a reviewed data-fix plan. |
+| `teachers` | Add nullable `max_hours_per_week` (SMALLINT) with CHECK 1–35 when present for the approved per-teacher weekly overtime override; preserve `max_hours_per_day`. |
 | `teaching_assignments` | Add `active`, `created_at`, `ended_at`; replace unconditional unique with partial unique active per class/subject; backfill current rows active and handle existing lessons. |
 | `time_slots` | Add `enabled BOOLEAN NOT NULL DEFAULT TRUE`. |
 | `teacher_availability` | Target is `teacher_unavailability(teacher_id, time_slot_id)` with composite PK; migrate meaningful rows (unavailable rows) and retire/stop using the boolean shape through a reviewed migration, preserving existing data. |
 | `timetables` | Add `derived_from_id` self-FK, `published_at`, `archived_at`, `version`; keep the `no_overlapping_published` exclusion constraint. Validate/backfill status-related timestamps. |
 | `lessons` | Add `unplaced_reason`; add placement/lock/reason CHECKs; use partial unique index on `(timetable_id, time_slot_id, room_id)` for placed rows; keep cascade delete only from Draft timetables. |
-| `timetable_score` | New one-to-one table keyed by `timetable_id` with total, criteria/warnings/settings snapshot JSON and calculated timestamp. |
-| `solver_settings` | New singleton table with four weights, weekly warning limit, heavy-coefficient threshold, solve time 1–120 and updated timestamp. |
+| `timetable_score` | New one-to-one table keyed by `timetable_id` with total, criteria/settings snapshot JSON and calculated timestamp; no weekly-warning payload because H-09 is hard. |
+| `solver_settings` | New singleton table with four weights, global hard weekly limit (`weekly_hours_limit`, default 16, 1–35), heavy-coefficient threshold, solve time 1–120 and updated timestamp. |
 | `absence` | New table with enrollment, lesson, date, status, note, recording user and timestamp; unique enrollment/lesson/date; FK restrictions. |
+| seed data (`V1__init.sql`) | No subject, curriculum, teacher or Sport rows are seeded and `V1__init.sql` must not be edited. Sport=2 (no padding) and fictional teacher capacity are setup/scenario data; any future seed change needs explicit approval and a reviewed forward migration. |
 | `terms`, `assessments`, `grades`, `subject_room_requirements` | Present in baseline but not part of the V1 target ERD. Leave untouched unless a reviewed migration repurposes them; grades remain Later. `subject_room_requirements` is superseded by `curriculum_entry.required_room_type` in the target. |
 
 ### A.6 Summary
 
-The baseline is a solid CRUD foundation for academic setup, students, classes, enrollment logic, teachers and staffing, with a React shell and Docker/Flyway plumbing. It does **not** yet contain the V1 differentiators: authentication, time-slot configuration, solver settings, Timefold scheduling, timetable lifecycle, scoring, publishing, Overview data or absences. The highest-risk early work is the P0 solver prototype and the forward migrations that make enrollment and timetable invariants database-enforced.
+The baseline is a solid CRUD foundation for academic setup, students, classes, enrollment logic, teachers and staffing, with a React shell and Docker/Flyway plumbing. It does **not** yet contain the V1 differentiators: authentication, time-slot configuration, solver settings, Timefold scheduling, timetable lifecycle, scoring, publishing, Overview data or absences. The read-only Sport=4h/20-hour audit found **no** Sport=4h assumption in database seed or backend data (no subjects/curriculum are seeded and no `SPORT` reference exists); the only 20-hour assumption is the hard-coded frontend `WEEKLY_HOURS_LIMIT = 20` with `>=`. The highest-risk early work is the P0 solver prototype and the forward migrations that make enrollment, scheduling and H-09 hard-limit invariants enforced.
 

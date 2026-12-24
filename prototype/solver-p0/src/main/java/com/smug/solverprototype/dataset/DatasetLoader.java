@@ -149,12 +149,14 @@ public final class DatasetLoader {
             throw new DatasetException("solverSettings is required");
         }
         if (dto.classGapWeight() <= 0 || dto.teacherGapWeight() <= 0
-                || dto.heavySubjectWeight() <= 0 || dto.subjectSpreadWeight() <= 0
-                || dto.weeklyWarningWeight() <= 0) {
+                || dto.heavySubjectWeight() <= 0 || dto.subjectSpreadWeight() <= 0) {
             throw new DatasetException("solverSettings weights must be positive");
         }
-        if (dto.weeklyHoursWarningLimit() <= 0) {
-            throw new DatasetException("solverSettings.weeklyHoursWarningLimit must be positive");
+        int weeklyHoursLimit = dto.weeklyHoursLimit() == null
+                ? SolverSettings.DEFAULT_WEEKLY_HOURS_LIMIT
+                : dto.weeklyHoursLimit();
+        if (weeklyHoursLimit < 1 || weeklyHoursLimit > 35) {
+            throw new DatasetException("solverSettings.weeklyHoursLimit must be between 1 and 35");
         }
         if (dto.heavySubjectCoefficientThreshold() == null
                 || dto.heavySubjectCoefficientThreshold().signum() <= 0) {
@@ -168,8 +170,7 @@ public final class DatasetLoader {
                 dto.teacherGapWeight(),
                 dto.heavySubjectWeight(),
                 dto.subjectSpreadWeight(),
-                dto.weeklyWarningWeight(),
-                dto.weeklyHoursWarningLimit(),
+                weeklyHoursLimit,
                 dto.heavySubjectCoefficientThreshold(),
                 dto.solveTimeLimitSeconds()
         );
@@ -248,7 +249,11 @@ public final class DatasetLoader {
             if (dailyMax != null && (dailyMax < 1 || dailyMax > 7)) {
                 throw new DatasetException("Teacher " + id + " dailyMaxHours must be between 1 and 7 or null");
             }
-            teachers.add(new Teacher(id, name, email, subjectCode, dailyMax));
+            Integer weeklyMax = dto.weeklyMaxHours();
+            if (weeklyMax != null && (weeklyMax < 1 || weeklyMax > 35)) {
+                throw new DatasetException("Teacher " + id + " weeklyMaxHours must be between 1 and 35 or null");
+            }
+            teachers.add(new Teacher(id, name, email, subjectCode, dailyMax, weeklyMax));
         }
         return teachers;
     }
@@ -469,8 +474,7 @@ public final class DatasetLoader {
             long teacherGapWeight,
             long heavySubjectWeight,
             long subjectSpreadWeight,
-            long weeklyWarningWeight,
-            int weeklyHoursWarningLimit,
+            Integer weeklyHoursLimit,
             BigDecimal heavySubjectCoefficientThreshold,
             int solveTimeLimitSeconds
     ) {
@@ -497,7 +501,8 @@ public final class DatasetLoader {
             String name,
             String email,
             String subjectCode,
-            Integer dailyMaxHours
+            Integer dailyMaxHours,
+            Integer weeklyMaxHours
     ) {
     }
 

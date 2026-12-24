@@ -11,6 +11,9 @@ import com.smug.solverprototype.domain.TimeSlot;
 import com.smug.solverprototype.domain.TimetableSolution;
 import com.smug.solverprototype.solver.SolverRunner;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -30,6 +33,22 @@ public final class TestFixtures {
 
     public static TimetableSolution dataset() {
         return DatasetLoader.loadFromClasspath("/dataset.json");
+    }
+
+    /** Loads dataset.json with one exact text replacement, for settings/override tests. */
+    public static TimetableSolution datasetWith(String search, String replacement) {
+        try (InputStream in = TestFixtures.class.getResourceAsStream("/dataset.json")) {
+            assertNotNull(in, "Dataset resource missing");
+            String json = new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                    .replace("\r\n", "\n")
+                    .replace('\r', '\n');
+            if (!json.contains(search)) {
+                throw new AssertionError("Dataset JSON does not contain fixture text: " + search);
+            }
+            return DatasetLoader.parseJson(json.replace(search, replacement));
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not read /dataset.json", e);
+        }
     }
 
     public static Lesson lesson(TimetableSolution solution, String lessonId) {

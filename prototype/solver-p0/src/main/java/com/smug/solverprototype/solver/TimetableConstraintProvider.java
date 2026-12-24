@@ -15,15 +15,17 @@ import static ai.timefold.solver.core.api.score.stream.ConstraintCollectors.coun
 import static ai.timefold.solver.core.api.score.stream.ConstraintCollectors.toList;
 
 /**
- * P0-2 experimental implementation of Section 7.3 hard rules H-01..H-08 and
- * soft rules S-01..S-05.
+ * P0-2 experimental implementation of Section 7.3 hard rules H-01..H-09 and
+ * soft rules S-01..S-04.
  *
  * <p>Score levels:
  * <ul>
- *   <li>hard: H-01..H-08 violations (must be zero for a publishable placement);</li>
+ *   <li>hard: H-01..H-09 violations (must be zero for a publishable placement),
+ *       including the hard teacher weekly limit (teacher override or global
+ *       default 16 periods);</li>
  *   <li>medium: -1 per lesson that is not fully placed, so the solver maximises
  *       completeness before optimising soft rules;</li>
- *   <li>soft: weighted S-01..S-05 penalties with weights read from the
+ *   <li>soft: weighted S-01..S-04 penalties with weights read from the
  *       solution's SolverSettings fact.</li>
  * </ul>
  *
@@ -37,7 +39,7 @@ public class TimetableConstraintProvider implements ConstraintProvider {
     @Override
     public Constraint[] defineConstraints(ConstraintFactory factory) {
         return new Constraint[]{
-                // Hard rules H-01..H-08: one hard penalty unit per violation unit.
+                // Hard rules H-01..H-09: one hard penalty unit per violation unit.
                 factory.forEachIncludingUnassigned(Lesson.class)
                         .filter(Lesson::isPartiallyPlaced)
                         .penalize(HardMediumSoftScore.ONE_HARD)
@@ -107,13 +109,24 @@ public class TimetableConstraintProvider implements ConstraintProvider {
                                 (teacher, dayNo, count) -> count - teacher.dailyMaxHours())
                         .asConstraint("H-08 teacher daily limit"),
 
+                factory.forEach(Lesson.class)
+                        .filter(Lesson::isPlaced)
+                        .groupBy(lesson -> lesson.getTeacher(), count())
+                        .join(SolverSettings.class)
+                        .filter((teacher, count, settings) ->
+                                count > settings.effectiveWeeklyLimit(teacher))
+                        .penalize(HardMediumSoftScore.ONE_HARD,
+                                (teacher, count, settings) ->
+                                        count - settings.effectiveWeeklyLimit(teacher))
+                        .asConstraint("H-09 teacher weekly limit"),
+
                 // Medium completeness objective: not fully placed.
                 factory.forEachIncludingUnassigned(Lesson.class)
                         .filter(lesson -> !lesson.isPlaced())
                         .penalize(HardMediumSoftScore.ONE_MEDIUM)
                         .asConstraint("Completeness - unplaced lesson"),
 
-                // Soft rules S-01..S-05.
+                // Soft rules S-01..S-04.
                 factory.forEach(Lesson.class)
                         .filter(Lesson::isPlaced)
                         .groupBy(lesson -> lesson.getSchoolClass().id(),
@@ -159,19 +172,7 @@ public class TimetableConstraintProvider implements ConstraintProvider {
                         .join(SolverSettings.class)
                         .penalize(HardMediumSoftScore.ONE_SOFT,
                                 (excess, settings) -> excess * settings.subjectSpreadWeight())
-                        .asConstraint("S-04 spread subject hours"),
-
-                factory.forEach(Lesson.class)
-                        .filter(Lesson::isPlaced)
-                        .groupBy(lesson -> lesson.getTeacher(), count())
-                        .join(SolverSettings.class)
-                        .filter((teacher, count, settings) ->
-                                count > settings.weeklyHoursWarningLimit())
-                        .penalize(HardMediumSoftScore.ONE_SOFT,
-                                (teacher, count, settings) ->
-                                        (count - settings.weeklyHoursWarningLimit())
-                                                * settings.weeklyWarningWeight())
-                        .asConstraint("S-05 weekly limit warning")
+                        .asConstraint("S-04 spread subject hours")
         };
     }
 

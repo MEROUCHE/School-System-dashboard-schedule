@@ -20,8 +20,8 @@ import java.util.stream.Collectors;
 /**
  * Independent hard-rule checker for the P0-2 prototype. It validates a solved
  * or manually changed timetable directly from the domain objects and never
- * reads the Timefold score. It intentionally duplicates the rule logic so a
- * constraint-provider bug cannot hide itself.
+ * reads the Timefold score. It intentionally duplicates the rule logic for
+ * H-01..H-09 so a constraint-provider bug cannot hide itself.
  */
 public final class HardRuleValidator {
 
@@ -155,6 +155,29 @@ public final class HardRuleValidator {
                         "Teacher " + teacher.id() + " has " + count + " placed periods on day " + dayNo
                                 + " (daily limit " + teacher.dailyMaxHours() + ")",
                         (count - teacher.dailyMaxHours()) * HARD_VIOLATION_UNITS,
+                        ids
+                ));
+            }
+        }
+
+        // H-09: hard teacher weekly limit (per-teacher override or global limit).
+        Map<String, List<Lesson>> byTeacherWeek = new TreeMap<>();
+        for (Lesson lesson : placed) {
+            teachersById.put(lesson.getTeacher().id(), lesson.getTeacher());
+            byTeacherWeek.computeIfAbsent(lesson.getTeacher().id(), ignored -> new ArrayList<>()).add(lesson);
+        }
+        for (Map.Entry<String, List<Lesson>> entry : byTeacherWeek.entrySet()) {
+            List<Lesson> entries = entry.getValue();
+            Teacher teacher = teachersById.get(entry.getKey());
+            int count = entries.size();
+            int limit = solution.getSolverSettings().effectiveWeeklyLimit(teacher);
+            if (count > limit) {
+                List<String> ids = entries.stream().map(Lesson::getId).sorted().toList();
+                violations.add(new Violation(
+                        "H-09",
+                        "Teacher " + teacher.id() + " has " + count + " placed periods"
+                                + " (weekly limit " + limit + ")",
+                        (count - limit) * HARD_VIOLATION_UNITS,
                         ids
                 ));
             }

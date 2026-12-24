@@ -53,6 +53,7 @@ class DatasetLoaderTest {
         assertNull(lessonOf(solution, "C1-MATH-1").getTimeSlot());
         assertNull(lessonOf(solution, "C1-MATH-1").getRoom());
         assertFalse(lessonOf(solution, "C1-MATH-1").isPlaced());
+        assertTrue(solution.getTeachers().stream().allMatch(teacher -> teacher.weeklyMaxHours() == null));
     }
 
     @Test
@@ -125,13 +126,39 @@ class DatasetLoaderTest {
         assertEquals(6, settings.teacherGapWeight());
         assertEquals(4, settings.heavySubjectWeight());
         assertEquals(3, settings.subjectSpreadWeight());
-        assertEquals(5, settings.weeklyWarningWeight());
-        assertEquals(6, settings.weeklyHoursWarningLimit());
+        assertEquals(16, settings.weeklyHoursLimit());
+        assertEquals(SolverSettings.DEFAULT_WEEKLY_HOURS_LIMIT, settings.weeklyHoursLimit());
         assertEquals(120, settings.solveTimeLimitSeconds());
         assertEquals(0, new BigDecimal("2.5").compareTo(settings.heavySubjectCoefficientThreshold()));
         assertTrue(settings.isHeavy(new BigDecimal("3.0")));
         assertFalse(settings.isHeavy(new BigDecimal("2.5")));
         assertFalse(settings.isHeavy(new BigDecimal("2.0")));
+    }
+
+    @Test
+    void omittingWeeklyHoursLimitUsesTheDefault16() {
+        TimetableSolution solution = DatasetLoader.parseJson(fromDataset(
+                "\"weeklyHoursLimit\": 16,\n",
+                ""));
+
+        assertEquals(16, solution.getSolverSettings().weeklyHoursLimit());
+    }
+
+    @Test
+    void parsesPerTeacherWeeklyOvertimeOverride() {
+        TimetableSolution solution = DatasetLoader.parseJson(fromDataset(
+                "\"subjectCode\": \"MATH\", \"dailyMaxHours\": 4, \"weeklyMaxHours\": null",
+                "\"subjectCode\": \"MATH\", \"dailyMaxHours\": 4, \"weeklyMaxHours\": 20"));
+
+        Teacher mathTeacher = solution.getTeachers().stream()
+                .filter(teacher -> teacher.id().equals("T1"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(20, mathTeacher.weeklyMaxHours());
+        assertEquals(20, solution.getSolverSettings().effectiveWeeklyLimit(mathTeacher));
+        assertTrue(solution.getTeachers().stream()
+                .filter(teacher -> !teacher.id().equals("T1"))
+                .allMatch(teacher -> teacher.weeklyMaxHours() == null));
     }
 
     @Test
@@ -216,11 +243,35 @@ class DatasetLoaderTest {
     }
 
     @Test
-    void rejectsNonPositiveWeeklyWarningWeight() {
+    void rejectsNonPositiveSoftWeight() {
         assertInvalid(fromDataset(
-                        "\"weeklyWarningWeight\": 5",
-                        "\"weeklyWarningWeight\": 0"),
+                        "\"subjectSpreadWeight\": 3",
+                        "\"subjectSpreadWeight\": 0"),
                 "weights must be positive");
+    }
+
+    @Test
+    void rejectsOutOfRangeWeeklyHoursLimit() {
+        assertInvalid(fromDataset(
+                        "\"weeklyHoursLimit\": 16",
+                        "\"weeklyHoursLimit\": 0"),
+                "weeklyHoursLimit must be between 1 and 35");
+        assertInvalid(fromDataset(
+                        "\"weeklyHoursLimit\": 16",
+                        "\"weeklyHoursLimit\": 36"),
+                "weeklyHoursLimit must be between 1 and 35");
+    }
+
+    @Test
+    void rejectsOutOfRangeTeacherWeeklyOverride() {
+        assertInvalid(fromDataset(
+                        "\"subjectCode\": \"MATH\", \"dailyMaxHours\": 4, \"weeklyMaxHours\": null",
+                        "\"subjectCode\": \"MATH\", \"dailyMaxHours\": 4, \"weeklyMaxHours\": 0"),
+                "weeklyMaxHours must be between 1 and 35 or null");
+        assertInvalid(fromDataset(
+                        "\"subjectCode\": \"MATH\", \"dailyMaxHours\": 4, \"weeklyMaxHours\": null",
+                        "\"subjectCode\": \"MATH\", \"dailyMaxHours\": 4, \"weeklyMaxHours\": 36"),
+                "weeklyMaxHours must be between 1 and 35 or null");
     }
 
     @Test
@@ -253,7 +304,9 @@ class DatasetLoaderTest {
     private static String defaultDatasetJson() {
         try (InputStream in = DatasetLoaderTest.class.getResourceAsStream(DATASET)) {
             assertNotNull(in, "Dataset resource missing");
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                    .replace("\r\n", "\n")
+                    .replace('\r', '\n');
         } catch (IOException e) {
             throw new IllegalStateException("Could not read " + DATASET, e);
         }
