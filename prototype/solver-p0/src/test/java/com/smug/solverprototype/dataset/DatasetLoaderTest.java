@@ -253,7 +253,9 @@ class DatasetLoaderTest {
     private static String defaultDatasetJson() {
         try (InputStream in = DatasetLoaderTest.class.getResourceAsStream(DATASET)) {
             assertNotNull(in, "Dataset resource missing");
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                    .replace("\r\n", "\n")
+                    .replace('\r', '\n');
         } catch (IOException e) {
             throw new IllegalStateException("Could not read " + DATASET, e);
         }

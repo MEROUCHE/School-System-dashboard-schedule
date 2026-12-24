@@ -38,7 +38,7 @@ Spring Boot 4 modular artifacts and Jackson 3 (`tools.jackson`). See
 From the repository root:
 
 ```powershell
-# Unit and integration tests (51 tests; the 20-class test solves for 20 s)
+# Unit and integration tests (55 tests; the 20-class test solves for 20 s)
 mvn -f prototype/solver-p0/pom.xml test
 
 # Default 2-second solve of the 2-class baseline dataset
@@ -59,6 +59,10 @@ mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario fou
 # and the best score observed at each checkpoint (default 30,120,600 filtered to budget)
 mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario twenty-class --benchmark --seconds 600 --seed 1 --no-grid"
 mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario four-class --benchmark --seconds 5 --seed 1 --checkpoints 1,3,5 --no-grid"
+
+# Export a 2-minute 20-class result to a self-contained readable HTML report
+# (class + teacher weekly grids, gap/spread/late-heavy summaries)
+mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario twenty-class --seconds 120 --seed 1 --no-grid --html prototype/solver-p0/reports/twenty-class-120s-seed-1.html"
 
 # Usage
 mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--help"
@@ -158,9 +162,34 @@ do not block solving or publishing (S-05 is soft and warning-only).
   heuristic, not a proof of infeasibility; P0-3 should review its wording and
   edge cases.
 
+## HTML export
+
+`--html <path>` writes the final solution (normal solve or benchmark) to a
+self-contained UTF-8 HTML file with inline CSS and no external assets. It
+contains:
+
+- run/score summary, weekly-limit warnings and unplaced reasons when present;
+- class gap (S-01), teacher gap (S-02), repeated subjects in a day (S-04) and
+  late heavy lessons (S-03) summaries and details;
+- a weekly grid for every class and every teacher, with gap periods highlighted
+  and disabled slots marked.
+
+The detail helpers live in `ScoreEvaluator` (`classGapDetails`,
+`teacherGapDetails`, `repeatedSubjectsInDay`, `lateHeavyLessons`) and match the
+independent score report; a "late heavy lesson" is a placed heavy lesson after
+P1 (`periodNo > 1`), the placements that incur the S-03 earliness penalty.
+`HtmlReportExporterTest` covers summary parity, HTML escaping, file writing and
+that a 20-class export contains 20 class grids and 30 teacher grids.
+
+The checked-in example from a 120 s `twenty-class` solve (seed 1) is
+[`reports/twenty-class-120s-seed-1.html`](reports/twenty-class-120s-seed-1.html):
+600/600 placed, `0hard/0medium/-2645soft`, independent evaluator MATCH, hard
+rules PASS (8 class gaps, 87 teacher gaps, 113 repeated subject occurrences in
+105 class/subject/day groups, 159 late heavy lessons / 416 earliness units).
+
 ## Tests
 
-`mvn -f prototype/solver-p0/pom.xml test` runs 51 tests:
+`mvn -f prototype/solver-p0/pom.xml test` runs 55 tests:
 
 - `DatasetLoaderTest` (16): baseline dataset, loader validation and weekly weight.
 - `HardRuleValidatorTest` (11): H-01..H-08 invalid states, penalty units, partial placements.
@@ -168,6 +197,7 @@ do not block solving or publishing (S-05 is soft and warning-only).
 - `UnplacedReasonAnalyzerTest` (8): all six reason categories plus determinism/sorting and search fallback.
 - `SmokeSolveTest` (3): 2-class solve, grids, version resolution.
 - `P02SolveIntegrationTest` (7): 2-, 4- and 20-class feasibility/score parity, impossible scenario across seeds, locks, benchmark checkpoints.
+- `HtmlReportExporterTest` (4): summary totals, class/teacher grids, 20-class coverage, escaping and HTML file writing.
 
 ## Results and next step
 

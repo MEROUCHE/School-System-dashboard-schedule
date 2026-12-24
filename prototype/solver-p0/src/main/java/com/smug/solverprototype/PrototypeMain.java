@@ -6,6 +6,7 @@ import com.smug.solverprototype.dataset.FictionalDatasets;
 import com.smug.solverprototype.domain.SolverSettings;
 import com.smug.solverprototype.domain.TimetableSolution;
 import com.smug.solverprototype.output.GridPrinter;
+import com.smug.solverprototype.output.HtmlReportExporter;
 import com.smug.solverprototype.scoring.ScoreEvaluator;
 import com.smug.solverprototype.solver.BenchmarkRunner;
 import com.smug.solverprototype.solver.SolverRunner;
@@ -13,6 +14,8 @@ import com.smug.solverprototype.validation.UnplacedReasonAnalyzer;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
@@ -37,6 +40,7 @@ public final class PrototypeMain {
         List<Long> weightOverride = null;
         boolean benchmark = false;
         boolean noGrid = false;
+        Path htmlPath = null;
         List<Integer> checkpointSeconds = null;
 
         try {
@@ -75,6 +79,15 @@ public final class PrototypeMain {
                     }
                     case "--benchmark" -> benchmark = true;
                     case "--no-grid" -> noGrid = true;
+                    case "--html" -> {
+                        if (i + 1 >= args.length) {
+                            throw new IllegalArgumentException("--html requires a file path");
+                        }
+                        htmlPath = Path.of(args[++i]);
+                        if (htmlPath.toString().isBlank()) {
+                            throw new IllegalArgumentException("--html requires a non-blank file path");
+                        }
+                    }
                     case "--checkpoints" -> {
                         if (i + 1 >= args.length) {
                             throw new IllegalArgumentException(
@@ -186,6 +199,8 @@ public final class PrototypeMain {
                 ScoreEvaluator.ScoreReport report = ScoreEvaluator.evaluate(solution);
                 List<UnplacedReasonAnalyzer.UnplacedLessonReason> reasons = UnplacedReasonAnalyzer.analyze(solution);
                 GridPrinter.printResultSummary(solution, benchmarkResult.wallElapsed(), report, reasons, System.out);
+                writeHtmlIfRequested(htmlPath, solution, report, datasetLabel, seed, effectiveSeconds,
+                        benchmarkResult.wallElapsed());
                 if (!noGrid) {
                     GridPrinter.printTimetableGrids(solution, System.out);
                 }
@@ -201,6 +216,8 @@ public final class PrototypeMain {
                 List<UnplacedReasonAnalyzer.UnplacedLessonReason> reasons =
                         UnplacedReasonAnalyzer.analyze(result.solution());
                 GridPrinter.printResultSummary(result.solution(), result.elapsed(), report, reasons, System.out);
+                writeHtmlIfRequested(htmlPath, result.solution(), report, datasetLabel, seed, effectiveSeconds,
+                        result.elapsed());
                 if (!noGrid) {
                     GridPrinter.printTimetableGrids(result.solution(), System.out);
                 }
@@ -217,6 +234,30 @@ public final class PrototypeMain {
             e.printStackTrace(System.err);
             System.exit(1);
         }
+    }
+
+    private static void writeHtmlIfRequested(
+            Path htmlPath,
+            TimetableSolution solution,
+            ScoreEvaluator.ScoreReport report,
+            String datasetLabel,
+            long seed,
+            int solveBudgetSeconds,
+            Duration wallElapsed
+    ) {
+        if (htmlPath == null) {
+            return;
+        }
+        String generatedAt = LocalDateTime.now().withNano(0).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+        HtmlReportExporter.RunInfo run = new HtmlReportExporter.RunInfo(
+                datasetLabel,
+                seed,
+                solveBudgetSeconds,
+                wallElapsed,
+                generatedAt
+        );
+        HtmlReportExporter.write(htmlPath, solution, report, run);
+        System.out.println("HTML timetable report written to: " + htmlPath.toAbsolutePath());
     }
 
     private static void printBenchmarkSummary(
@@ -314,6 +355,7 @@ public final class PrototypeMain {
         System.out.println("  --benchmark         record first feasible/complete times and checkpoint scores in one solve");
         System.out.println("  --checkpoints <s,...> benchmark checkpoint seconds (default 30,120,600 filtered to --seconds)");
         System.out.println("  --no-grid           do not print class timetable grids");
+        System.out.println("  --html <path>       export final result to a readable HTML report (class and teacher weekly grids)");
         System.out.println("  --help              show this message");
     }
 }
