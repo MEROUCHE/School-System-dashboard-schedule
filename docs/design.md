@@ -7,8 +7,8 @@ Algerian lycée · V1 baseline with Later-phase outlook
 | Field | Value |
 |---|---|
 | Document ID | FSD-LYCEE-V1 |
-| Version | 1.0 |
-| Date | 24 December 2026 |
+| Version | 1.1 |
+| Date | 25 December 2026 |
 | Status | Development reference |
 | Audience | Development team, QA, product owner |
 | Classification | Internal project documentation |
@@ -104,17 +104,24 @@ The same names are used in pages, workflows, rules, tables and diagrams.
 | D01 | V1 has one Administrator account, created from environment configuration at initial startup. There is no self-registration. |
 | D02 | The weekly teaching-hour limit is a **global, configurable hard rule**, default **16 periods per week**. Each teacher may have an optional per-teacher `max_hours_per_week` override for approved overtime (1–35; blank uses the global limit). A timetable must never place a teacher above the effective limit (H-09); exceeding it is never a soft warning. When teacher capacity is insufficient, readiness reports each short subject and the number of periods that cannot be placed. |
 | D03 | The daily hour limit is **per teacher** and **hard** when set. Blank means no daily limit. |
-| D04 | A subject is **heavy** for a curriculum entry when that entry's coefficient is above a configurable threshold. The threshold value is not confirmed. |
+| D04 | A subject is **heavy** for a curriculum entry when that entry's coefficient is strictly greater than a configurable positive threshold. The current S-03 rule is retained; threshold **2.5** and the exact earliness formula are recorded as provisional and remain open for school confirmation (Q-02, Q-05). |
 | D05 | Every class needs a home room before solving. A lesson uses the home room unless its curriculum entry requires a special room type, in which case a matching room is used. |
 | D06 | A class capacity of blank/null means unlimited. Room capacity is informational and is never checked by the solver in V1. |
 | D07 | A student may have at most one ACTIVE enrollment per academic year; this is enforced by the database. Enrollment statuses are ACTIVE, PASSED, REPEATED and LEFT. |
 | D08 | A basic absence is recorded **per student per lesson**: date, enrollment, linked lesson occurrence, JUSTIFIED/UNJUSTIFIED status and optional note. |
-| D09 | Timetable generation targets **up to 2 minutes (120 seconds)** and returns the best result found within that budget. |
+| D09 | Timetable generation defaults to **120 seconds**, configurable from **1 to 600 seconds**. Long runs execute in the background, remain visible across navigation, and can be stopped by the Administrator, keeping the best result found so far. |
 | D10 | A new timetable's valid-from/valid-to dates are prefilled from the academic year and editable. Blank valid-to means until the end of the academic year. |
 | D11 | Timetables are Draft, Published or Archived. Editing a published timetable creates a new draft; publishing the replacement ends and archives the old one. A locked lesson must be unlocked before it can be moved. |
 | D12 | V1 is in English, with externalised text, locale-aware formatting and layout prepared for French and Arabic (RTL) later. |
 | D13 | Lab hours are included in `weekly_hours`; V1 has no separate lab-hour quantity and no 4-hour lab blocks. |
 | D14 | Sport is **2 periods per class per week**. A class's weekly total is the sum of its curriculum entries (for example 28 periods in the fictional P0-2 heavy-load scenarios, with Sport 2h); other subjects are never padded to keep a 30-period total. |
+| D15 | Each lesson occurrence has one atomic planning variable, **`Placement(time_slot, room)`** (both values set together or both null). Locks are solver pins (`@PlanningPin`); invalid locked placements are blocked by readiness check TS-08 before solving in P5. |
+| D16 | The solver score has three levels: hard violations, then **medium completeness** (`-1` per unplaced or partially placed lesson), then weighted soft penalties. H-10 remains the separate publish completeness gate. |
+| D17 | Soft rules: **S-01** class gaps and **S-02** teacher gaps count empty periods strictly between the first and last placed lesson per class/teacher per day (lunch break is not modelled); **S-03** heavy subjects early keeps the current prototype `(periodNo - 1)` penalty per placed heavy lesson, with threshold 2.5 and exact formula open for school confirmation; **S-04** subject spread counts `occurrenceCount - 1` per class/subject/day with repeated occurrences. The four positive weights remain provisional and configurable; working defaults **10/6/4/3** are not school rules. |
+| D18 | Unplaced lessons use six stable reason categories with context and deterministic sorting: TEACHER_UNAVAILABLE, DAILY_LIMIT, CLASS_SLOT_SHORTAGE, ROOM_TYPE_UNAVAILABLE, LOCKED_CONFLICT and NO_COMMON_SLOT. The analyzer's counterfactual order is a documented heuristic, not a proof of infeasibility. |
+| D19 | Staffing capacity/shortage reporting runs before solving (TS-06, BR-E11), and the assign-teacher dialog warns when projected load would exceed the effective hard limit. Demo seed rebalancing is approved only as a later task: add 7 same-subject teachers (AR, EN, EPS, FR, INFO, MATH, PHY), staff 11 unstaffed offerings and redistribute 67 excess periods so all teachers are at or below 16; approved per-teacher overrides are an alternative. No database or seed change is made now; the exact proposed SQL/diff must be shown and approved first. |
+| D20 | Timetable review notes: **"none yet"**; school review remains open (Q-23). |
+| D21 | P0-2 Timefold handoff accepted: Timefold Solver 2.9.0 against the backend's Spring Boot 4.2.0 / Java 21 baseline; the Spring Boot starter/Jackson BOM alignment gets a backend smoke test when the dependency is added in P5. |
 
 ## 2. System actors
 
@@ -164,7 +171,7 @@ flowchart LR
 ```mermaid
 flowchart TB
   API["REST API /api/v1<br/>session auth · ADMIN guard · CSRF"] --> MOD["Domain services<br/>academic setup · curriculum and staffing<br/>people and enrollment · scheduling<br/>absences · overview"]
-  MOD --> SOL["Solver adapter<br/>in-process Timefold Solver · ≤ 120 s budget"]
+  MOD --> SOL["Solver adapter<br/>in-process Timefold Solver · 1–600 s budget · Stop"]
   MOD --> JPA["Repositories · JPA · transactions"]
   JPA --> DB[("PostgreSQL")]
   Flyway["Flyway forward migrations"] --> DB
@@ -350,11 +357,11 @@ All pages are in **English in V1**. Text is loaded from message resources so Fre
 | Item | Detail |
 |---|---|
 | Purpose | Generate, inspect, adjust and publish one timetable, or inspect its published/archived history. |
-| Key elements | Header with name, academic year, status badge and validity dates. **Draft:** Generate button; editable name/validity dates; view switcher By class / By teacher / By room; weekly grid Sunday–Thursday × 7 periods; lesson cards showing subject, class, teacher, room and lock icon; Unplaced lessons panel with reason; Score panel; Staffing check panel (subjects short under the H-09 hard weekly limit) and Teacher weekly load panel; Publish and Delete draft actions. **Published / Archived:** read-only grid, validity banner, score, unplaced count (must be zero for Published), and for Published the “Edit as new draft” action. |
-| Functions | Save draft details; run generation (up to 120 s) with visible running state and edit lock; move or place an unlocked lesson in a compatible slot/room; lock/unlock a placed lesson; re-run generation; refresh a stale draft; publish a complete valid draft, confirming replacement when required; delete a draft; derive a new draft from a published timetable. |
+| Key elements | Header with name, academic year, status badge and validity dates. **Draft:** Generate button; editable name/validity dates; view switcher By class / By teacher / By room; weekly grid Sunday–Thursday × 7 periods; lesson cards showing subject, class, teacher, room and lock icon; Unplaced lessons panel with reason; Score panel; Staffing check panel (subjects short under the H-09 hard weekly limit) and Teacher weekly load panel; Publish and Delete draft actions; while running, elapsed time, running state and a Stop action. **Published / Archived:** read-only grid, validity banner, score, unplaced count (must be zero for Published), and for Published the “Edit as new draft” action. |
+| Functions | Save draft details; run generation in the background using the configured budget (1–600 s, default 120 s) with visible running state, edit lock and Stop action that keeps the best result so far; move or place an unlocked lesson in a compatible slot/room; lock/unlock a placed lesson; re-run generation; refresh a stale draft; publish a complete valid draft, confirming replacement when required; delete a draft; derive a new draft from a published timetable. |
 | Access | Administrator · V1. |
 
-Workspace rules: a lesson can only be moved after unlocking; a move that breaks a hard rule is rejected without changing the grid; a partial draft shows “Publish” disabled with the blocking reasons; a running solve disables edits and generation controls for that draft. Manual edits and re-scoring update the workspace immediately.
+Workspace rules: a lesson can only be moved after unlocking; a move that breaks a hard rule is rejected without changing the grid; a partial draft shows “Publish” disabled with the blocking reasons; a running solve disables edits and generation controls for that draft while keeping the run visible across navigation and offering Stop. Stopping ends the run early and applies the best result found so far as a full or partial draft with score and reasons. Manual edits and re-scoring update the workspace immediately.
 
 #### P09 · Absences — `/absences` — V1 (last phase)
 
@@ -402,8 +409,8 @@ All pages in this table are **Administrator, V1**. Each lists records, supports 
 | Item | Detail |
 |---|---|
 | Purpose | Configure the global inputs for solving and scoring. |
-| Key elements | Weights for class gaps, teacher gaps, heavy-subject earliness and subject spread; weekly teaching limit (global hard limit, default 16 periods, range 1–35; per-teacher approved overtime overrides are set on Teachers); heavy-subject coefficient threshold; solve time limit (1–120 seconds, default target 120). Current values and a note that changes apply to subsequent solves and recalculations. |
-| Functions | Validate all values as positive and the weekly hard limit as an integer from 1 to 35; reject missing or invalid settings; save as one configuration record. Missing required settings block solving with a readiness error. Saving settings does not retroactively change published or archived scores. Lowering the weekly limit below current teacher assignments creates an H-09 shortage/overload alert until staffing or overrides are adjusted. |
+| Key elements | Provisional configurable weights for class gaps, teacher gaps, heavy-subject earliness and subject spread (working defaults 10/6/4/3); weekly teaching limit (global hard limit, default 16 periods, range 1–35; per-teacher approved overtime overrides are set on Teachers); heavy-subject coefficient threshold; solve time limit (1–600 seconds, default 120). Current values and a note that changes apply to subsequent solves and recalculations. |
+| Functions | Validate all weights and the heavy threshold as positive, and the weekly hard limit (1–35) and solve time limit (1–600 seconds) as integers; reject missing or invalid settings; save as one configuration record. Missing required settings block solving with a readiness error. Saving settings does not retroactively change published or archived scores. Lowering the weekly limit below current teacher assignments creates an H-09 shortage/overload alert until staffing or overrides are adjusted. |
 | Access | Administrator · V1. |
 
 ### 5.4 Field and validation conventions
@@ -443,8 +450,8 @@ Each journey starts from the login page unless stated. Alternative and failure p
 | Step | Administrator action | System response | Alternative / failure |
 |---|---|---|---|
 | 1 | In Timetables, choose New timetable; select academic year and name; accept or edit prefilled valid-from/valid-to. | Create Draft with all required lesson occurrences unplaced; open workspace. | Invalid dates: rejected. |
-| 2 | Click Generate. | Run readiness checks; if they pass, start a solve run of at most 120 s, disable edits for that draft and show running state. | Readiness failures: no solve; show checklist with links to fix (for example missing home room or unstaffed subject). |
-| 3 | Wait for completion. | Full result: grid filled, score and staffing check saved, unplaced count zero. | Partial result: go to J4. Solver error/interruption: previous draft intact, show retry. |
+| 2 | Click Generate. | Run readiness checks; if they pass, start a background solve run using the stored budget (1–600 s, default 120 s), disable edits for that draft and show running state with elapsed time and Stop. | Readiness failures: no solve; show checklist with links to fix (for example missing home room or unstaffed subject). |
+| 3 | Wait for completion, or click Stop to keep the best result so far. | Full result: grid filled, score and staffing check saved, unplaced count zero. | Partial result: go to J4. Stopped run: best result saved as full or partial with score/reasons. Solver error/interruption: previous draft intact, show retry. |
 | 4 | Review grid and score; optionally move an unlocked lesson or lock a good lesson. | Validate hard rules H-01–H-09 on move; recompute score; locked lessons stay fixed for the next solve. | Moving locked lesson blocked; invalid move rejected without change. |
 | 5 | Click Publish. | Validate completeness, hard rules and dates; publish if no conflicting published timetable. | Blocking reasons shown; draft remains editable. Overlap handled by J5. |
 | 6 | Open the published timetable. | Read-only workspace; status Published; validity shown, blank valid-to interpreted as year end. | — |
@@ -541,7 +548,7 @@ This subsection is the functional reference for scheduling. It covers inputs, ru
 | Rooms | Room master data | Home rooms and rooms matching required room types. | Yes when special room types are required |
 | Time slots | Setup → Time slots | Allowed days/periods; disabled slots are excluded. | Yes |
 | Locked lessons | Current draft | Fixed placements the solver must not move. | Optional |
-| Solver settings | Setup → Solver settings | Soft-rule weights, global hard weekly teaching limit (default 16), heavy-subject coefficient threshold and time limit. | Yes |
+| Solver settings | Setup → Solver settings | Soft-rule weights, global hard weekly teaching limit (default 16), heavy-subject coefficient threshold and solve time limit (1–600 s, default 120 s). | Yes |
 | Source timetable | Published timetable used for “Edit as new draft” | Copied lessons and locks for the derived draft. | Only for derived drafts |
 
 Each draft stores the lesson occurrences it was built from. A class's weekly period total is the sum of its curriculum entries and is never padded to a fixed target such as 30 periods (D14); in the fictional curriculum Sport is 2 periods per class per week. If curriculum, active staffing, room types or class data change after a draft is created, the draft is **stale** until refreshed; stale drafts cannot be solved or published. Published and Archived timetables are never modified by later master-data changes. Mid-year teacher changes create a new active teaching-assignment version so historical lessons still point to the teacher who taught them.
@@ -569,12 +576,12 @@ Soft rules are preferences. They never block saving a complete draft or publishi
 
 | ID | Soft rule | Intent | Configuration / open detail |
 |---|---|---|---|
-| S-01 | Class gaps | Minimise idle periods in a class's day; this is the first priority among soft rules. | Weight configurable; exact gap definition and lunch-break treatment open (Q4/Q6). |
-| S-02 | Teacher gaps | Minimise idle periods in a teacher's day; second priority. | Weight configurable; exact measure open. |
-| S-03 | Heavy subjects early | Prefer earlier periods for lessons of heavy subjects. A subject is heavy for a curriculum entry when its coefficient is strictly greater than the configured heavy-subject coefficient threshold. | Threshold and weight configurable; threshold value and exact earliness measure open. |
-| S-04 | Spread subject hours | Spread the occurrences of a class-subject across different days instead of clustering them. | Weight configurable; exact spread measure open. |
+| S-01 | Class gaps | Minimise idle periods in a class's day; this is the first priority among soft rules. Count empty periods strictly between the first and last placed lesson of a class per day; lunch break is not modelled. | Weight configurable; working default 10 (D17). |
+| S-02 | Teacher gaps | Minimise idle periods in a teacher's day; second priority. Same gap rule per teacher per day; lunch break is not modelled. | Weight configurable; working default 6 (D17). |
+| S-03 | Heavy subjects early | Prefer earlier periods for lessons of heavy subjects. A subject is heavy for a curriculum entry when its coefficient is strictly greater than the configured heavy-subject coefficient threshold. The current prototype measure is `(periodNo - 1)` per placed heavy lesson. | Weight configurable (working default 4); threshold **2.5** and exact formula recorded as provisional and open for school confirmation (Q-02/Q-05). |
+| S-04 | Spread subject hours | Spread the occurrences of a class-subject across different days instead of clustering them. Count `occurrenceCount - 1` for each class/subject/day with repeated occurrences. | Weight configurable; working default 3 (D17). |
 
-The saved score records the total and each criterion's contribution (S-01–S-04) and the weights/settings snapshot. Weights and thresholds are configuration, not school rules; numeric defaults other than the weekly hard limit default of 16 remain open in Section 17.
+The saved score records the total and each criterion's contribution (S-01–S-04) and the weights/settings snapshot. Weights and thresholds are configuration, not school rules: the working defaults 10/6/4/3 are provisional and configurable, while the S-03 threshold 2.5 and exact formula remain open for school confirmation (Q-02, Q-05).
 
 #### 7.3.4 Feasibility and readiness checks
 
@@ -590,7 +597,7 @@ Checks run before a solve starts. A failed blocking check prevents the solve and
 | TS-06 — Teacher aggregate capacity and weekly limit | For each teacher, assigned weekly hours do not exceed the effective hard weekly limit (per-teacher `max_hours_per_week` override or the global weekly limit, default 16) and do not exceed the total enabled, available, daily-limit-respecting capacity of that teacher. When staffing is insufficient, the check reports each affected subject and by how many periods its teacher capacity is short under the weekly hard limit. | Before solve | Blocking; add teachers, adjust assignments/availability, or set an approved per-teacher overtime override. |
 | TS-07 — Room-type capacity | For each required room type, the number of periods requiring it does not exceed enabled slots × number of rooms of that type. | Before solve | Blocking; add rooms or reduce required periods. |
 | TS-08 — Locked lessons | Every locked lesson is placed, in an enabled slot, in a rule-compatible room, with no clash, unavailability, daily-limit or weekly-limit violation. | Before solve and before publish | Blocking; unlock or fix conflicts. |
-| TS-09 — Settings | All weights, the weekly hard limit (1–35, default 16), heavy threshold and time limit are present and valid. | Before solve | Blocking; open Solver settings. |
+| TS-09 — Settings | All weights, the weekly hard limit (1–35, default 16), heavy threshold and solve time limit (1–600 s, default 120 s) are present and valid. | Before solve | Blocking; open Solver settings. |
 | TS-10 — Stale draft | Lesson occurrences and active assignments still match current curriculum and staffing. | Before solve and before publish | Blocking; offer Refresh. |
 | TS-11 — Combinatorial feasibility | Whether all occurrences can be placed together without clashes and with all hard rules. | During solve | Best partial draft with unplaced reasons; publish blocked. |
 
@@ -600,23 +607,26 @@ Checks run before a solve starts. A failed blocking check prevents the solve and
 flowchart TD
   A["Click Generate on a Draft"] --> B{"Readiness checks pass?<br/>TS-01 to TS-10"}
   B -- "No" --> B1["Show failures and fix links;<br/>no run starts"]
-  B -- "Yes" --> C["Start async run: snapshot inputs<br/>and settings; edit-lock draft (≤ 120 s)"]
-  C --> D["Timefold builds the problem from the<br/>snapshot and searches for the best solution"]
-  D --> E["Run ends: full, partial, failed,<br/>or stale at save time"]
+  B -- "Yes" --> C["Start async background run: snapshot inputs<br/>and settings; edit-lock draft (1–600 s, default 120)"]
+  C --> D["Timefold builds the problem from the<br/>snapshot and searches in the background;<br/>workspace shows elapsed time and Stop"]
+  D --> E{"Stop clicked,<br/>or budget reached?"}
+  E -- "Stop clicked" --> F["Finish now with best result so far"]
+  E -- "Budget reached" --> G["Run ends: full, partial, failed,<br/>or stale at save time"]
+  F --> G
 ```
 
-**Figure 7.3a — Start and solve a draft timetable.** Readiness failures start no run. A ready draft is edit-locked, snapshotted and solved asynchronously for at most the configured budget (target 120 seconds).
+**Figure 7.3a — Start and solve a draft timetable.** Readiness failures start no run. A ready draft is edit-locked, snapshotted and solved asynchronously in the background with the configured budget (1–600 seconds, default 120). The Administrator may leave and return; a Stop request ends the run early with the best result found so far, which follows the same full/partial save path.
 
 ```mermaid
 flowchart TD
-  A["Run ends"] --> B{"Completed normally with<br/>inputs unchanged?"}
+  A["Run ends"] --> B{"Completed normally or stopped with<br/>inputs unchanged?"}
   B -- "No: error or stale" --> X["Release lock; keep prior draft;<br/>retry or refresh"]
   B -- "Yes" --> C{"All lesson occurrences<br/>placed?"}
   C -- "Yes" --> D["Save full placement and score<br/>atomically; release lock"]
   C -- "No" --> E["Save best partial, unplaced reasons<br/>and score; release lock"]
 ```
 
-**Figure 7.3b — Apply the solve result.** The best full or partial result is saved atomically with its score and staffing diagnostics, and the edit lock is released. A partial result is saved as a usable draft with reasons, never presented as complete; failure or staleness leaves the prior draft intact.
+**Figure 7.3b — Apply the solve result.** The best full or partial result—whether from natural completion or an Administrator Stop—is saved atomically with its score and staffing diagnostics, and the edit lock is released. A partial result is saved as a usable draft with reasons, never presented as complete; failure or staleness leaves the prior draft intact.
 
 ```mermaid
 flowchart TD
@@ -631,6 +641,7 @@ flowchart TD
 |---|---|---|---|
 | Full | All occurrences placed; score and staffing check saved; status remains Draft. | Full grid; zero unplaced; Publish available once dates/rules pass. | Review, lock useful lessons, publish. |
 | Partial | Best placement saved; unplaced occurrences have null slot/room and a reason; score and staffing check saved. | Partial badge; Unplaced panel; Publish disabled with reasons. | Fix causes, unlock if needed, re-solve or place manually (J4). |
+| Stopped early | Best result found so far saved atomically using the Full or Partial rules above; score, staffing check and unplaced reasons persisted; edit lock released; run marked stopped. | “Stopped — best result kept” notice and best grid; Publish available only if the stopped result is full. | Review the best result, re-run with more time, or continue editing. |
 | Failed / interrupted | Previous draft placements and score remain unchanged; edit lock released. | Error message with trace ID and Retry. | Retry after checking service health. |
 | Inputs changed during run | Result discarded; previous draft remains. | “Inputs changed during generation” notice. | Refresh draft and re-solve. |
 
@@ -794,7 +805,7 @@ stateDiagram-v2
 
 | Machine | States and transitions | Notes |
 |---|---|---|
-| Solver run (transient) | Idle → Running → Completed (full or partial) → Idle; Running → Failed → Idle; Running → Interrupted → Idle. | At most one Running run per timetable. Draft edits and publish are blocked while Running. Failed/Interrupted leaves the previous saved draft untouched. Results are applied atomically. |
+| Solver run (transient) | Idle → Running → Completed (full or partial) → Idle; Running → Stopping → Completed (full or partial with best result so far) → Idle; Running → Failed → Idle; Running → Interrupted → Idle. | At most one run per timetable. Runs execute in the background across navigation. Draft edits and publish are blocked while Running or Stopping. Stop ends the run early and saves the best result so far as full or partial; Failed/Interrupted leaves the previous saved draft untouched. Results are applied atomically. |
 | Session | Anonymous → Authenticated on login; Authenticated → Anonymous on logout, expiry or invalid session. | Protected pages/endpoints require Authenticated; state-changing requests also require a valid CSRF token. |
 | Absence status | JUSTIFIED or UNJUSTIFIED (record attribute, not a lifecycle). | Both are absences; no approval workflow in V1. |
 
@@ -831,7 +842,7 @@ stateDiagram-v2
 | **TIMETABLE** (`timetable`) | Year-scoped weekly timetable header. | `id`; `academic_year_id`; `name`; `valid_from`; `valid_to` (nullable); `status`; `derived_from_id` (nullable); `created_at`; `published_at` (nullable); `archived_at` (nullable); `version` | PK `id`; FK academic year; self-FK derived from; CHECK `valid_to IS NULL OR valid_to >= valid_from`; CHECK status in `draft`, `published`, `archived`; exclusion constraint on published date ranges; `version` supports optimistic concurrency. |
 | **LESSON** (`lesson`) | One required period occurrence of a class-subject in a timetable. | `id`; `timetable_id`; `teaching_assignment_id`; `time_slot_id` (nullable); `room_id` (nullable); `locked`; `unplaced_reason` (nullable) | PK `id`; FK timetable (delete cascade only for Draft deletion), assignment, slot, room; partial unique (`timetable_id`, `time_slot_id`, `room_id`) where slot/room present; CHECK slot and room are both null or both present; CHECK locked only when placed; unplaced reason present exactly when unplaced. |
 | **TIMETABLE_SCORE** (`timetable_score`) | Last saved evaluation of the timetable. | `timetable_id`; `total_score`; `criteria` (JSON); `settings_snapshot` (JSON); `calculated_at` | PK/FK `timetable_id` (one-to-one); cascades when a Draft is deleted. Criteria include each soft-rule measure S-01–S-04; weekly-limit compliance is a hard rule (H-09), not a score warning. |
-| **SOLVER_SETTINGS** (`solver_settings`) | Singleton configuration for solving and scoring. | `id`; `class_gap_weight`; `teacher_gap_weight`; `heavy_subject_weight`; `subject_spread_weight`; `weekly_hours_limit`; `heavy_subject_coefficient_threshold`; `solve_time_limit_seconds`; `updated_at` | PK `id` with singleton check `id = 1`; weights, weekly limit and heavy threshold positive; CHECK `weekly_hours_limit BETWEEN 1 AND 35` with default 16; CHECK `solve_time_limit_seconds BETWEEN 1 AND 120`. |
+| **SOLVER_SETTINGS** (`solver_settings`) | Singleton configuration for solving and scoring. | `id`; `class_gap_weight`; `teacher_gap_weight`; `heavy_subject_weight`; `subject_spread_weight`; `weekly_hours_limit`; `heavy_subject_coefficient_threshold`; `solve_time_limit_seconds`; `updated_at` | PK `id` with singleton check `id = 1`; weights, weekly limit and heavy threshold positive; CHECK `weekly_hours_limit BETWEEN 1 AND 35` with default 16; CHECK `solve_time_limit_seconds BETWEEN 1 AND 600` with default 120. |
 | **ABSENCE** (`absence`) | Per-student, per-lesson absence on a date. | `id`; `enrollment_id`; `lesson_id`; `absence_date`; `status`; `note` (nullable); `recorded_by_user_id`; `recorded_at` | PK `id`; UK (`enrollment_id`, `lesson_id`, `absence_date`); FKs enrollment, lesson, app_user; CHECK status in `justified`, `unjustified`. Eligibility rules are validated by the service. |
 
 ### 9.3 Entity-relationship diagrams
@@ -1134,7 +1145,7 @@ The database is the final line of defence. These constraints must exist in forwa
 | # | Constraint | Purpose |
 |---|---|---|
 | DB-01 | Unique natural keys: academic year label; level name and order number; stream code; subject code; room name; username; teacher email when present; class name within academic year; curriculum tuple (year, level, stream, subject); enrollment (student, class); absence (enrollment, lesson, date). | Prevent duplicate reference data and duplicate records. |
-| DB-02 | CHECK ranges: academic year end after start; level order ≥ 1; room capacity > 0; class capacity null or > 0; curriculum coefficient > 0 and weekly hours > 0; teacher daily limit null or 1–7; teacher weekly overtime override null or 1–35; time slot day/period ranges and end after start; timetable valid-to null or ≥ valid-from; score/settings values positive; solver weekly hard limit 1–35 (default 16); solve time limit 1–120; enum values valid. | Reject impossible values even if a service check is bypassed. |
+| DB-02 | CHECK ranges: academic year end after start; level order ≥ 1; room capacity > 0; class capacity null or > 0; curriculum coefficient > 0 and weekly hours > 0; teacher daily limit null or 1–7; teacher weekly overtime override null or 1–35; time slot day/period ranges and end after start; timetable valid-to null or ≥ valid-from; score/settings values positive; solver weekly hard limit 1–35 (default 16); solve time limit 1–600 (default 120); enum values valid. | Reject impossible values even if a service check is bypassed. |
 | DB-03 | Composite FK (`class_id`, `academic_year_id`) → SCHOOL_CLASS (`id`, `academic_year_id`) on ENROLLMENT. | An enrollment cannot point to a class from another academic year. |
 | DB-04 | Partial unique index on ENROLLMENT (`student_id`, `academic_year_id`) WHERE `status = 'active'`. | Enforces at most one ACTIVE enrollment per student per academic year, including under concurrent requests. |
 | DB-05 | Composite FK (`teacher_id`, `subject_id`) → TEACHER (`id`, `subject_id`) on TEACHING_ASSIGNMENT. | A teacher can only be assigned to their one specialty. |
@@ -1233,8 +1244,8 @@ All names, dates, codes, coefficients, weekly hours, weights, thresholds and sco
 | `heavy_subject_weight` | 4 |
 | `subject_spread_weight` | 3 |
 | `weekly_hours_limit` | 16 (hard global default) |
-| `heavy_subject_coefficient_threshold` | 2.5 |
-| `solve_time_limit_seconds` | 120 |
+| `heavy_subject_coefficient_threshold` | 2.5 (provisional working value; school confirmation open) |
+| `solve_time_limit_seconds` | 120 (default; configurable 1–600) |
 
 ### 11.3 Classes and curriculum
 
@@ -1253,7 +1264,7 @@ All names, dates, codes, coefficients, weekly hours, weights, thresholds and sco
 | CE6 = 25 | AY1 (13) | L1 (1) | ST1 (1) | SUB5 SPORT | 1.0 | 2 | NULL |
 | CE5 = 20 | AY0 (12) | L1 (1) | ST1 (1) | SUB1 MATH | 3.0 | 4 | NULL |
 
-Classes C1 and C2 both resolve curriculum entries CE1–CE4 and CE6, giving 12 weekly hours each: 4 MATH (no special room), 2 PHY (lab), 2 TECH (computer_room), 2 ANG (no special room), 2 SPORT (no special room). SPORT is 2 periods per week (D14); the total is not padded to 30 hours. CE5 belongs to the previous year and does not affect AY1. With threshold 2.5 (placeholder), MATH (3.0) is heavy; PHY (2.0) is not.
+Classes C1 and C2 both resolve curriculum entries CE1–CE4 and CE6, giving 12 weekly hours each: 4 MATH (no special room), 2 PHY (lab), 2 TECH (computer_room), 2 ANG (no special room), 2 SPORT (no special room). SPORT is 2 periods per week (D14); the total is not padded to 30 hours. CE5 belongs to the previous year and does not affect AY1. With provisional threshold 2.5 (open for school confirmation), MATH (3.0) is heavy; PHY (2.0) is not.
 
 ### 11.4 Students, enrollments, teachers, unavailability and staffing
 
@@ -1412,6 +1423,7 @@ sequenceDiagram
   participant S as React SPA
   participant API as Scheduling service
   participant DB as PostgreSQL
+  participant SOL as Timefold Solver
   A->>S: Click Generate
   S->>API: POST solve
   API->>DB: Load draft and inputs
@@ -1422,12 +1434,20 @@ sequenceDiagram
     S-->>A: Show blockers · no run
   else Ready
     API->>DB: Snapshot · edit-lock · create run
+    API->>SOL: Start asynchronous background solve (stored budget, default 120 s)
     API-->>S: 202 RUNNING
-    S-->>A: Running · edits disabled
+    S-->>A: Running · elapsed time · edits disabled · Stop available
+    opt Administrator clicks Stop
+      A->>S: Stop
+      S->>API: POST solve/stop
+      API->>SOL: Request early termination
+      SOL-->>API: Best result found so far
+      API->>API: Apply best result through Figure 12.3b
+    end
   end
 ```
 
-**Figure 12.3a — Start a timetable generation.** A blocking readiness failure returns 422 and starts no run. Otherwise the service snapshots inputs and settings, edit-locks the draft and returns 202. Timefold is then started asynchronously with a budget of at most 120 seconds; the browser polls the solve-status endpoint for RUNNING and elapsed time without holding a long request open.
+**Figure 12.3a — Start a timetable generation.** A blocking readiness failure returns 422 and starts no run. Otherwise the service snapshots inputs and settings, edit-locks the draft and returns 202. Timefold then runs asynchronously in the background with the stored budget (1–600 seconds, default 120); the browser polls the solve-status endpoint for RUNNING and elapsed time without holding a long request open, and navigation away does not cancel the run. A Stop request asks the solver to finish early with the best result found so far and sends it through the same application path as Figure 12.3b.
 
 ```mermaid
 sequenceDiagram
@@ -1436,14 +1456,14 @@ sequenceDiagram
   participant API as Scheduling service
   participant DB as PostgreSQL
   participant SOL as Timefold Solver
-  SOL-->>API: Solution (full or partial) and score
-  alt Full placement
+  SOL-->>API: Best solution (full or partial) and score
+  alt Full placement (completed or stopped)
     API->>DB: If inputs current: save all, score · unlock · COMMIT
-    API-->>S: COMPLETED_FULL and score
+    API-->>S: COMPLETED_FULL and score (stopped flag if stopped early)
     S-->>A: Full grid · Publish available
-  else Partial placement
+  else Partial placement (completed or stopped)
     API->>DB: Save best partial, reasons, score · unlock · COMMIT
-    API-->>S: COMPLETED_PARTIAL and unplaced list
+    API-->>S: COMPLETED_PARTIAL and unplaced list (stopped flag if stopped early)
     S-->>A: Partial draft · Publish disabled
   else Error, interruption or stale inputs
     API->>API: Release lock · keep previous draft
@@ -1452,7 +1472,7 @@ sequenceDiagram
   end
 ```
 
-**Figure 12.3b — Apply the solve result.** The best full or partial result is saved atomically with its score and staffing diagnostics, and the edit lock is released. If inputs changed during the run, the result is discarded as stale; errors and interruptions leave the previous draft intact. The SPA refreshes the workspace from the polled terminal state (COMPLETED_FULL, COMPLETED_PARTIAL, FAILED or STALE) and enables Publish only for a complete draft.
+**Figure 12.3b — Apply the solve result.** The best full or partial result—whether from natural completion or an Administrator Stop—is saved atomically with its score and staffing diagnostics, and the edit lock is released. If inputs changed during the run, the result is discarded as stale; errors and unexpected interruptions leave the previous draft intact. The SPA refreshes the workspace from the polled terminal state (COMPLETED_FULL, COMPLETED_PARTIAL, FAILED or STALE; a stopped run carries a stopped flag) and enables Publish only for a complete draft.
 
 ### 12.4 Publish or replace a timetable
 
@@ -1574,19 +1594,19 @@ These rules are normative for the backend. **Enforcement** indicates where a rul
 | BR-F13 | For each teacher and day, placed periods cannot exceed the teacher's non-null daily limit (H-08). For each teacher across the week, total placed periods cannot exceed the effective hard weekly limit: per-teacher `max_hours_per_week` override or global `weekly_hours_limit` (default 16) (H-09). | Solver + Service |
 | BR-F14 | Only enabled time slots may hold placed lessons. | Solver + Service |
 | BR-F15 | Every lesson occurrence must be placed before publishing. Every unplaced occurrence has null slot/room and a reason; any unplaced occurrence blocks publishing. | Service + Solver |
-| BR-F16 | Soft rules are: class gaps (first priority), teacher gaps (second priority), heavy subjects early, and spreading subject hours across days. They are combined as weighted objectives with configurable positive weights; exact measures, formula and default weights remain open (Q3/Q4) and must not be invented by the team. | Solver + Service |
-| BR-F17 | A subject is heavy for a curriculum entry when that entry's coefficient is strictly greater than the configured `heavy_subject_coefficient_threshold`. The threshold value is not confirmed (Q2). | Service + Solver |
+| BR-F16 | Soft rules are: class gaps (first priority), teacher gaps (second priority), heavy subjects early, and spreading subject hours across days. S-01/S-02 count empty periods strictly between first and last placed lesson per class/teacher per day (lunch break not modelled); S-03 uses `(periodNo - 1)` per placed heavy lesson (formula and threshold open for school confirmation, Q-02/Q-05); S-04 counts `occurrenceCount - 1` per class/subject/day with repeated occurrences. The four weights are configurable positive integers; 10/6/4/3 are provisional working defaults, not school rules (D17). | Solver + Service |
+| BR-F17 | A subject is heavy for a curriculum entry when that entry's coefficient is strictly greater than the configured `heavy_subject_coefficient_threshold`. Threshold 2.5 is the provisional working value; the numeric threshold remains open for school confirmation (Q-02). | Service + Solver |
 | BR-F18 | Teacher weekly limit (BR-E07/H-09) is a hard rule, not a soft score criterion. Staffing shortfalls are reported by subject and missing period count (BR-E11) before/with solving; they are never converted into a non-blocking penalty. | Solver + Service |
-| BR-F19 | A solve targets a budget of up to 120 seconds and returns the best feasible solution found within the budget. Optimality is not guaranteed. | Solver |
+| BR-F19 | A solve uses the stored solve-time setting (integer 1–600 seconds, default 120), executes in the background, and returns the best feasible solution found within the budget or when stopped by the Administrator. Optimality is not guaranteed. | Solver |
 | BR-F20 | Unplaced reasons use stable categories with context (TEACHER_UNAVAILABLE, DAILY_LIMIT, CLASS_SLOT_SHORTAGE, ROOM_TYPE_UNAVAILABLE, LOCKED_CONFLICT, NO_COMMON_SLOT) so the Administrator can act on them; weekly-limit staffing shortages are reported separately by subject and period count (BR-E11). | Solver + Service |
-| BR-F21 | A timetable's score is saved with total score, per-criterion S-01–S-04 measures, settings/weights snapshot and calculated time. It is recomputed after every solve, refresh or manual edit. A completed run with no full placement saves the best partial score. Settings changes apply only to later solves/recalculations, never rewriting archived scores. | Service |
-| BR-F22 | At most one solve run may be active per timetable. The draft is edit-locked while running; edits, another solve and publish are rejected until it finishes. Results are applied atomically; failure/interruption leaves the previous draft state intact. If inputs changed before results are saved, the result is discarded as stale. | Service |
+| BR-F21 | A timetable's score is saved with total score, per-criterion S-01–S-04 measures, settings/weights snapshot and calculated time. It is recomputed after every solve, refresh or manual edit. A completed or stopped run with no full placement saves the best partial score. Settings changes apply only to later solves/recalculations, never rewriting archived scores. | Service |
+| BR-F22 | At most one solve run may be active per timetable. A run executes in the background, remains visible across navigation, and edit-locks the draft while Running or Stopping; edits, another solve and publish are rejected until it finishes. The Administrator may stop a running solve; stopping ends the run early and applies the best result found so far atomically as full or partial with reasons and score, then releases the lock. Results are applied atomically; failure/interruption leaves the previous draft state intact. If inputs changed before results are saved, the result is discarded as stale. | Service |
 | BR-F23 | Before solving, readiness checks TS-01–TS-10 must pass. Failures block the run and list reasons with links to fix them; combinatorial feasibility (TS-11) is determined by the solver. | Service |
 | BR-F24 | A draft is stale when its required occurrences or active assignments no longer match current curriculum, staffing, home rooms, room requirements or relevant settings. Stale drafts cannot be solved or published. Refresh re-syncs occurrences, preserves placements/locks that remain valid, unplaces affected occurrences with a reason and recomputes score. Published/Archived are untouched. | Service |
 | BR-F25 | Manual move/place is allowed only on a Draft with no active run, only for an unlocked lesson, and only to an enabled compatible slot/room. It must satisfy BR-F08–BR-F14; an occupied target or any violation (including H-09 weekly limit) rejects the move with no change. A valid move clears the unplaced reason when applicable and refreshes score. | Service |
 | BR-F26 | A lesson can be locked only when placed and only in a Draft; an unplaced lesson cannot be locked. Locked lessons are fixed for the solver and cannot be moved manually until explicitly unlocked. Derived drafts copy lock flags. | Service + Solver |
 | BR-F27 | Published and Archived timetables cannot be re-solved, edited or deleted directly; only a new draft derived from a Published timetable can change future lessons. | Service |
-| BR-F28 | Solver settings are a single required record; all weights and the heavy-subject threshold must be positive, the weekly hard limit must be an integer from 1 to 35 (default 16), and solve time limit must be an integer from 1 to 120 seconds. Missing or invalid settings block solving. | DB + Service |
+| BR-F28 | Solver settings are a single required record; all weights and the heavy-subject threshold must be positive, the weekly hard limit must be an integer from 1 to 35 (default 16), and solve time limit must be an integer from 1 to 600 seconds (default 120). Missing or invalid settings block solving. | DB + Service |
 | BR-F29 | Every schedule mutation (solve result, move, lock/unlock, refresh, publish, replacement) is atomic and version-checked. Concurrent conflicting changes return 409 and leave one consistent winning state. | Service + DB |
 
 ### 13.8 Absences
@@ -1615,7 +1635,7 @@ These rules are normative for the backend. **Enforcement** indicates where a rul
 | Enrollment status | ACTIVE, PASSED, REPEATED, LEFT | BR-D02 |
 | Teacher names / email / daily limit / weekly override | Names required max 100; email optional valid max 150 unique; daily limit null or 1–7; weekly overtime override null or 1–35 | BR-E01 |
 | Curriculum coefficient / weekly hours / room type | Coefficient > 0, numeric with at most one decimal; weekly hours positive integer (Sport is 2 periods/week; totals are not padded); room type optional from list | BR-C01, D14 |
-| Solver weights / weekly hard limit / heavy threshold / time limit | Weights positive integers; weekly hard limit integer 1–35 (default 16); heavy threshold positive; solve time limit 1–120 | BR-F28 |
+| Solver weights / weekly hard limit / heavy threshold / time limit | Weights positive integers (provisional working defaults 10/6/4/3); weekly hard limit integer 1–35 (default 16); heavy threshold positive (provisional working value 2.5); solve time limit integer 1–600 (default 120) | BR-F28, D17 |
 | Timetable name / validity | Name required max 100; valid-from required; valid-to optional; both inside academic year | BR-F01, BR-F02 |
 | Timetable status / enrollment status / absence status | Only the enum values defined in this document | DB |
 | Absence note | Optional text; maximum length not yet confirmed (Q11) | BR-G01 |
@@ -1632,7 +1652,7 @@ Numeric targets marked **proposed** are engineering targets to confirm during th
 | NFR-01 | Interactive performance | Under the baseline load in NFR-03 and excluding timetable solving, read/write API calls should complete with p95 ≤ 500 ms and p99 ≤ 1 s (**proposed**). | Load/performance test on a representative dataset; log slow requests. |
 | NFR-02 | UI responsiveness | Initial page load should complete within about 2 seconds on a typical school network, and navigation should show feedback immediately with loading skeletons (**proposed**). | Browser performance measurement; manual checks on school hardware. |
 | NFR-03 | Scale | Baseline: about 20 classes, up to 800 students, around 40–50 teachers, 35 time slots, 16 subjects and 11 streams. Design headroom: 25 classes, 1,000 students, 60 teachers and 50 rooms without architecture change (**proposed headroom**). | Seed/performance dataset at baseline and headroom; solver test instance. |
-| NFR-04 | Solver time and UX | Generation obeys a ≤ 120-second budget, runs asynchronously, exposes elapsed/running state, blocks edits for that draft and returns control promptly after completion (**return within 2 seconds of solver completion proposed**). | Timed solver integration tests, timeout tests, UI test that navigates away and returns. |
+| NFR-04 | Solver time and UX | Generation obeys the configured solve-time budget (1–600 seconds, default 120), runs asynchronously in the background, exposes elapsed/running state across navigation, offers a Stop action that ends the run early and keeps the best result found so far, blocks edits for that draft and returns control promptly after completion or stop (**return within 2 seconds of solver completion or stop proposed**). | Timed solver integration tests, timeout/stop tests, UI test that navigates away, stops, and returns. |
 | NFR-05 | Availability and recovery | Single-host Compose deployment; no high-availability guarantee. Database health check and restart policy; data survives restart. Daily backups plus pre-migration backup; restore drill; proposed RPO ≤ 24 h and RTO ≤ 4 h. | Restore drill; restart test; healthcheck inspection. |
 | NFR-06 | Authentication security | Strong password hashing (Argon2id or bcrypt), HttpOnly/SameSite session cookie, CSRF protection on writes, secure headers, TLS at the production reverse proxy, secrets only in environment/secret storage; never log credentials or tokens. | Security checklist and integration tests for 401/403/CSRF; configuration review. |
 | NFR-07 | Input and data safety | Backend validates every input; persistence uses parameterised queries/JPA; authorization is deny-by-default; student personal data is visible only to authorised Administrators; error responses do not expose stack traces or SQL. | Validation tests, authorization tests, dependency/security review. |
@@ -1668,7 +1688,7 @@ Field validation errors put one entry per invalid field in `fieldErrors`, each w
 
 | Status | Use in this system | Examples |
 |---|---|---|
-| 200 / 201 / 202 / 204 | Success; 201 for create; 202 for accepted asynchronous solve; 204 for delete/endpoint with no body. | CRUD, start solve, delete draft or enrollment. |
+| 200 / 201 / 202 / 204 | Success; 201 for create; 202 for accepted asynchronous solve or stop request; 204 for delete/endpoint with no body. | CRUD, start or stop solve, delete draft or enrollment. |
 | 400 Bad Request | Malformed JSON, wrong type, missing required field, or field-level validation failure. | Invalid enum, level orderNo 0, overlong code, invalid email. |
 | 401 Unauthorized | No session, expired session, invalid credentials. | Protected API call without cookie. |
 | 403 Forbidden | Authenticated but not allowed, or missing/invalid CSRF token. | Non-admin principal, bad CSRF token. |
@@ -1691,7 +1711,7 @@ A partial solver result is **not** an HTTP error: the solve run ends successfull
 | Not found (404) on a route/resource | Show a friendly not-found state with a link back to the relevant list. |
 | Delete/update blocked (409) | Keep the record, close only the spinner, show why it is blocked and the suggested alternative (for example, change status instead of removing an enrollment). |
 | Unexpected server error (5xx) | Show a generic error with traceId and Retry; do not claim success; preserve unsaved form values where the browser still holds them. |
-| Long-running solve | Show elapsed/running state, allow navigation without losing the run, show completion/failure on return; never time out the browser request silently. |
+| Long-running solve | Show elapsed/running state in the background, allow navigation without losing the run, offer Stop that keeps the best result so far, show completion/stopped/failure on return; never time out the browser request silently. |
 | Offline / network failure | Show a connectivity message and Retry; do not duplicate submissions (disable while pending). |
 
 #### 14.2.4 Error handling requirements for the backend
@@ -1700,7 +1720,7 @@ A partial solver result is **not** an HTTP error: the solve run ends successfull
 2. Known domain exceptions map to 400/401/403/404/409/422 with stable codes; unexpected exceptions map to 500 with a generated traceId and no internal details.
 3. Validation runs before state changes; optimistic version conflicts and database unique/exclusion violations are translated into 409 responses rather than 500.
 4. Audit-relevant failures (failed login, solve failure, publish conflict) are logged with context but without passwords, session tokens or unnecessary student details.
-5. Background solve runs always release the draft edit lock on completion, failure or interruption.
+5. Background solve runs always release the draft edit lock on completion, stop, failure or interruption.
 
 ## 15. Implementation roadmap
 
@@ -1708,12 +1728,12 @@ Phases are ordered by dependency. Durations are deliberately omitted until the t
 
 | Phase | Scope | Depends on | Key deliverables | Exit gate |
 |---|---|---|---|---|
-| **P0 · Solver prototype and decision lock** | Time-boxed, throwaway Timefold prototype using fictional datasets (curriculum with Sport 2h and no padding, teachers, unavailability, rooms, enabled slots) and the rules in Section 7.3: hard rules H-01–H-09 (including the hard teacher weekly limit with per-teacher override), soft rules S-01–S-04, and subject-shortage reporting. Resolve open questions that change the domain model (weights/thresholds may remain configurable). | None | Prototype report: problem model, hard constraints working, soft-rule experiments, partial-solution reasons, staffing-shortage check, runtime benchmark within 120 s budget; updated decision log. | A full and a deliberately impossible instance both behave correctly; the team accepts the constraint model and scoring hooks before production scheduling work starts. |
+| **P0 · Solver prototype and decision lock** | Time-boxed, throwaway Timefold prototype using fictional datasets (curriculum with Sport 2h and no padding, teachers, unavailability, rooms, enabled slots) and the rules in Section 7.3: hard rules H-01–H-09 (including the hard teacher weekly limit with per-teacher override), soft rules S-01–S-04, and subject-shortage reporting. Resolve open questions that change the domain model (weights/thresholds may remain configurable). | None | Prototype report: problem model, hard constraints working, soft-rule experiments, partial-solution reasons, staffing-shortage check, runtime benchmark within the configured 1–600 s budget (default 120 s) and background/stop semantics; updated decision log. | A full and a deliberately impossible instance both behave correctly; the team accepts the constraint model and scoring hooks before production scheduling work starts. |
 | **P1 · Platform and access** | Docker Compose, PostgreSQL, Flyway baseline and forward-migration process, error envelope, health endpoint, Administrator environment seed, login/session/logout, CSRF, ADMIN guard, frontend app shell and i18n scaffold. | P0 | Running local stack; authentication integration tests; base UI shell; migration pipeline. | Unauthenticated users cannot reach any data; seeded Administrator can log in/out; tests and lint/build pass. |
 | **P2 · Academic setup** | Academic years, levels, streams, subjects, rooms, time slots (enable/disable), room-type list, solver settings (four weights, global hard weekly limit default 16, heavy threshold, solve time); list/dialog pages and validation limits. | P1; P0 for settings shape | CRUD APIs and pages, seeds, validation tests, time-slot grid, settings page. | Reference data can be created and maintained; invalid limits rejected consistently; delete restrictions work. |
 | **P3 · Curriculum and staffing** | Year-scoped curriculum entries with required room type (Sport 2h where present; no padding); classes with home rooms and null-aware capacity; teachers, daily limits, optional weekly overtime override, unavailability; versioned teaching assignments; class staffing, derived teacher loads and per-subject shortage diagnostics under the hard weekly limit. | P2 | Curriculum and staffing APIs/pages; Class detail Staffing tab; load and shortage calculations; readiness inputs. | Staffing coverage, teacher weeklyHours/classesCount and effective weekly limits match hand calculations for a test year; assignment/specialty constraints and H-09 overload reporting enforced. |
 | **P4 · Students and enrollment** | Students page; enrollment create/status/remove; DB partial unique active enrollment and class/year FK; capacity checks; active class; class roster; enrollment history. | P2, P3 (classes) | Students page, Class detail Students tab, enrollment APIs, migration constraints, integration tests. | Active-enrollment and capacity edge cases pass, including concurrent requests; roster and activeClass always agree with stored records. |
-| **P5 · Timetabling engine and workspace** | Draft creation with validity prefill, lesson occurrence generation, readiness checks, async solve run with 120 s budget, Timefold integration (H-01–H-09, S-01–S-04), score persistence, staffing-shortage check, partial drafts with reasons, workspace grid (class/teacher/room views), manual edits, lock/unlock, refresh stale draft. | P0, P2 (settings/time slots), P3 | Draft lifecycle APIs, solver adapter, workspace page, score panel, staffing check, unplaced panel, tests for hard/soft rules and partial outcomes. | A full timetable and a partial draft can be generated from real setup data; manual edits enforce hard rules including H-09; locks hold across re-solve; score and reasons are saved. |
+| **P5 · Timetabling engine and workspace** | Draft creation with validity prefill, lesson occurrence generation, readiness checks, async background solve run with configurable 1–600 s budget (default 120 s) and Stop keeping best result, Timefold integration (H-01–H-09, S-01–S-04), score persistence, staffing-shortage check, partial drafts with reasons, workspace grid (class/teacher/room views), manual edits, lock/unlock, refresh stale draft. | P0, P2 (settings/time slots), P3 | Draft lifecycle APIs, solver adapter, workspace page, score panel, staffing check, unplaced panel, tests for hard/soft rules, stop/background behaviour and partial outcomes. | A full timetable and a partial draft can be generated from real setup data; manual edits enforce hard rules including H-09; locks hold across re-solve; a long run can be stopped and keeps the best result; score and reasons are saved. |
 | **P6 · Publish, replace and history** | Publish gates, replacement confirmation, ending/archiving old timetables, DB exclusion constraint, read-only published/archived workspaces, “Edit as new draft”, immutable history, score snapshots. | P5 | Publish/replace APIs and UI, archive views, constraint migration, concurrency tests. | Published dates never overlap under normal and concurrent tests; replacing ends and archives the old timetable; published/archived records cannot be edited directly. |
 | **P7 · Overview and absences** | Simple year-scoped Overview (counts, coverage, timetable status, readiness alerts, subject-shortage/overload alerts); absence schema/API/page for per-student per-lesson records with eligibility checks. | P4, P6 | Overview page, absence migration/API/UI, validation and counts. | Overview matches source data; absences can be recorded, edited and deleted only for eligible lessons/dates/enrollments; enrollment with absences cannot be deleted. |
 | **P8 · Hardening and V1 release** | Full acceptance run (Section 16), security review, accessibility pass, performance and scale check, backup/restore drill, migration test on a copy of school data, UAT with the school, production deployment checklist. | P1–P7 | Test reports, UAT sign-off, runbook, backup evidence, release candidate. | All V1 acceptance criteria pass; no severity-1/2 defects open; rollback/restore path proven; login verified before any production exposure. |
@@ -1751,7 +1771,7 @@ Each criterion is pass/fail and is verified through the API and, where a page is
 | AC-10 | A time slot used by a placed lesson in a Draft is disabled; then an unused slot is disabled; then an Archived-only slot is considered. | The used Draft/Published slot is blocked with 409 and the referencing timetable/lesson; the unused slot disables successfully. Archived history alone does not block disabling because Archived timetables are read-only. | BR-B06 |
 | AC-11 | A room is created, referenced by a class or lesson, and deletion is attempted. | Capacity is accepted as information only; room type is validated from the list; referenced room deletion is blocked with 409 and the blocking reference. | BR-B04, BR-B07, BR-B08 |
 | AC-12 | The Administrator adds curriculum entries for two academic years and different streams. | Entries are unique per year + level + stream + subject; positive coefficient and weekly hours save; optional room type saves; a duplicate tuple or non-positive value is rejected. The same subject may exist in another year or stream. | BR-C01, BR-C02 |
-| AC-13 | Solver settings are missing or contain an invalid value; then valid values are saved. | Missing/invalid settings block solving with a readiness notice; valid positive weights, weekly hard limit 1–35 (default 16) and heavy threshold plus a solve time of 1–120 save as the single record. | BR-F28 |
+| AC-13 | Solver settings are missing or contain an invalid value; then valid values are saved. | Missing/invalid settings block solving with a readiness notice; valid positive weights, weekly hard limit 1–35 (default 16) and heavy threshold plus a solve time of 1–600 seconds (default 120) save as the single record. | BR-F28 |
 
 ### 16.4 People, enrollment and staffing
 
@@ -1773,11 +1793,11 @@ Each criterion is pass/fail and is verified through the API and, where a page is
 |---|---|---|---|
 | AC-23 | A timetable draft is created for AY1 with prefilled dates, and dates are edited within the year. | The draft opens with all required lesson occurrences for every class of AY1; count per class-subject equals curriculum weekly hours; all are unplaced initially. Valid date edits save; invalid dates are rejected. | BR-F01, BR-F02, BR-F07 |
 | AC-24 | Generate is clicked while a class lacks a home room, a class-subject is unstaffed, settings are missing, a locked lesson is invalid, a teacher's assigned weekly hours exceed the effective hard limit, or a class has more weekly hours than enabled slots. | No solve starts; a blocking checklist identifies each failed TS check with a navigation link, including the short subject and missing period count when staffing is insufficient; the draft is unchanged. | TS-01–TS-10, BR-F23, BR-E11 |
-| AC-25 | Generate is clicked on a ready draft. | The API returns 202 and a RUNNING run; the workspace shows elapsed/running state; edits, another solve and publish on that draft are blocked. The solve uses the stored inputs and settings and ends within about 120 seconds with the best solution found. | BR-F19, BR-F22, NFR-04 |
+| AC-25 | Generate is clicked on a ready draft, and later a running solve is stopped. | The API returns 202 and a RUNNING background run; the workspace shows elapsed/running state across navigation, and edits, another solve and publish on that draft are blocked. The solve uses the stored inputs and configured budget (1–600 s, default 120). On Stop the run ends early and the best result found so far is saved as a full or partial draft with score and reasons; natural completion also saves the best within-budget result. | BR-F19, BR-F22, NFR-04 |
 | AC-26 | A full solve completes and its placements are inspected. | Every occurrence is placed; there are no class, teacher or room clashes, no disabled slot, no teacher-unavailable slot, no daily-limit breach, no teacher above the effective weekly hard limit, and every room is either matching the required room type or the class home room. Room capacity is not a constraint. | H-01–H-09, BR-F08–BR-F14, BR-E07 |
 | AC-27 | A completed solve's score is inspected and the app restarted. | The score persists with total, each soft criterion S-01–S-04 and a snapshot of weights/threshold/settings; no weekly-limit warning list exists because H-09 is hard. Recalculation after a manual move matches the saved structure; settings later changed do not rewrite the saved snapshot. | BR-F17, BR-F21, BR-F28 |
 | AC-28 | A solve ends with some occurrences unplaced. | The best partial placement, score and staffing diagnostics save; each unplaced occurrence has null slot/room and a reason code with context; zero unplaced is false and Publish is disabled with an explanation. | BR-F15, BR-F20, BR-E11, J4 |
-| AC-29 | A solve fails/is interrupted; separately, inputs change before a completed result is saved. | On failure, prior placements and score remain, the edit lock is released and the UI offers Retry. If inputs changed, the result is discarded as stale, prior state remains and the Administrator is told to refresh. | BR-F22, Figure 7.3b |
+| AC-29 | A solve fails/is interrupted; separately, the Administrator stops a running solve; separately, inputs change before a completed result is saved. | On failure or unexpected interruption, prior placements and score remain, the edit lock is released and the UI offers Retry. On Stop, the run ends early and the best result found so far is saved atomically as full or partial with score and unplaced reasons, the lock is released and the UI marks the run stopped. If inputs changed, the result is discarded as stale, prior state remains and the Administrator is told to refresh. | BR-F22, Figure 7.3b |
 | AC-30 | An unlocked placed lesson is moved to a free compatible slot/room; separately, it is moved to a conflicting or incompatible target, including a target that would put its teacher above the effective weekly hard limit. | The valid move saves, refreshes score and persists. The invalid move is rejected with the conflicting rule (for example H-09 weekly limit), and the grid and score are unchanged. | BR-F25, H-09 |
 | AC-31 | A placed lesson is locked, then a move is attempted, then Generate is run. | The direct move is refused until Unlock. Re-solving keeps the locked lesson in place while rearranging unlocked occurrences. An unplaced lesson cannot be locked. | BR-F26, D11 |
 | AC-32 | Curriculum/staffing/room data changes after a draft was saved, making it stale; then Refresh is used. | Solve and Publish are blocked as stale. Refresh re-syncs occurrences with current inputs, preserves placements/locks that remain valid, unplaces affected ones with reasons, recalculates score and leaves Published/Archived untouched. | BR-F24, TS-10 |
@@ -1809,7 +1829,7 @@ Each criterion is pass/fail and is verified through the API and, where a page is
 | ID | Given / when | Then | Ref. |
 |---|---|---|---|
 | AC-45 | Invalid forms and conflicting operations are exercised in the browser. | Field errors stay inline with input preserved and focus on the first invalid field; 401 redirects to Login; 403 shows access denied; 404 shows not found; 409/422 keeps the dialog and explains the blocker; 5xx shows a generic message with trace ID and Retry. | Section 14.2.3 |
-| AC-46 | The baseline and headroom datasets are loaded and normal API operations are measured; the solve is timed separately. | Proposed targets in NFR-01–NFR-04 are measured and recorded; the solve respects the configured ≤ 120 s budget and returns control promptly. Results are reported before release; targets may be adjusted only by recorded decision. | NFR-01–NFR-04, BR-F19 |
+| AC-46 | The baseline and headroom datasets are loaded and normal API operations are measured; the solve is timed separately. | Proposed targets in NFR-01–NFR-04 are measured and recorded; the solve respects the configured budget (1–600 s, default 120 s), supports background execution and Stop, and returns control promptly. Results are reported before release; targets may be adjusted only by recorded decision. | NFR-01–NFR-04, BR-F19 |
 | AC-47 | A backup is taken, a destructive migration rehearsal is run on a copy, and the backup is restored. | The backup restores to a working database; migrations apply forward on an empty database and on a copy of current data; applied `V1` migration checksum is unchanged and no volume reset was required. | NFR-05, NFR-15 |
 | AC-48 | The production configuration is reviewed before go-live. | Only the TLS reverse proxy is publicly reachable; DB/backend are internal; secrets are outside the repository; local endpoints bind to loopback; no default or test credentials remain; authentication and CSRF are verified end to end. | NFR-06, NFR-13, BR-A04 |
 | AC-49 | Automated checks and browser smoke tests run. | Backend tests pass against real PostgreSQL; lint, format check and production build pass; core journeys work on supported browsers; keyboard/focus/contrast checks pass for critical pages; no user-facing string is hard-coded outside message resources and logical layout supports a future RTL locale. | NFR-09–NFR-11, NFR-14 |
@@ -1819,18 +1839,15 @@ Each criterion is pass/fail and is verified through the API and, where a page is
 
 ### 17.1 Decision status
 
-The decisions in Section 1.6 are settled and are not reopened by this list. The items below are the unresolved details that still need a school or product-owner answer. Until answered, each has a **provisional working assumption** used to keep the design internally consistent. A changed answer must be recorded and reflected in the affected pages, workflows, rules, schema and tests; no numeric value, formula or school rule should be guessed in code.
+The decisions in Section 1.6 are settled and are not reopened by this list. The items below are the unresolved details that still need a school or product-owner answer. Until answered, each has a **provisional working assumption** used to keep the design internally consistent. A changed answer must be recorded and reflected in the affected pages, workflows, rules, schema and tests; no numeric value, formula or school rule should be guessed in code. Questions closed by the P0-3 decision lock (Q-03, Q-04, Q-06 and Q-21) are listed separately in Section 17.3; the S-03 threshold and exact formula remain open under Q-02 and Q-05, approval metadata remains open under Q-01, timetable review remains open under Q-23 and demo seed details remain open under Q-24.
 
 ### 17.2 Open questions
 
 | ID | Topic | Open question | Provisional assumption in this design | Decide before / impact if changed |
 |---|---|---|---|---|
 | Q-01 | Weekly teaching-hour limit and overtime override | D02 settles the global hard limit (default 16, configurable 1–35) and the optional per-teacher override (1–35). Remaining question: must an approved overtime override record a reason, approver or expiry date, or is a plain nullable numeric override on the teacher sufficient for V1? | A plain optional `max_hours_per_week` field on teacher master data is sufficient; there is no separate approval/expiry record or history in V1. The global default is 16; exceeding the effective limit is a hard violation (H-09), never a warning. | P2/P3 teacher and settings UI. If an approval audit trail or expiry is required, add fields/table and update BR-E01/BR-E07/H-09. |
-| Q-02 | Heavy subject threshold | What coefficient value makes a subject heavy, and is the comparison `>` or `>=`? | Strictly greater than the configured positive `heavy_subject_coefficient_threshold`; no numeric value is chosen. | P2 settings seed; P0/P5 scoring. Changes BR-F17, S-03 and parameters. |
-| Q-03 | Soft-rule weights | What default weights and relative magnitude should be seeded? Is “class gaps first, then teacher gaps” a strict lexicographic order or only larger weights? | All four weights are positive and configurable; class gaps should outrank teacher gaps in calibration, but no numeric defaults are invented. | P0 prototype calibration; P2 settings defaults. Changes solver objective and UI defaults. |
-| Q-04 | Gap definitions | Exactly how is a class gap and a teacher gap measured? Are idle periods only between first and last lesson, or do late arrivals/early finishes also count? Does the 13:00–14:00 lunch break count as a gap? | The system minimises idle periods in each class's and teacher's day; the precise measure and lunch treatment are not fixed. | P0 scoring model; P5 score API/UI. Changes BR-F16 and S-01/S-02. |
-| Q-05 | Heavy-subject earliness | How is “early” measured and aggregated across occurrences and classes (for example by period index, morning preference, or average position)? | Heavy-subject lessons prefer earlier periods; no formula is fixed. | P0 scoring model; P5 score presentation. Changes BR-F16 and S-03. |
-| Q-06 | Subject spread | How is “spread across days” measured (distinct days, repeated same-day count, both)? Does it apply per class-subject only? | Occurrences of a class-subject prefer different days over clustering; no formula is fixed. | P0 scoring model; P5 score presentation. Changes BR-F16 and S-04. |
+| Q-02 | Heavy subject threshold | What coefficient value makes a subject heavy, and is the comparison `>` or `>=`? | Strictly greater than the configured positive `heavy_subject_coefficient_threshold`; **2.5** is the provisional working threshold recorded in P0-3, but the numeric value remains open for school confirmation. | P2 settings seed; P5 scoring. Changes BR-F17, S-03 and parameters. |
+| Q-05 | Heavy-subject earliness | How is "early" measured and aggregated across occurrences and classes (for example by period index, morning preference, or average position)? | P0-3 retains the current prototype formula `(periodNo - 1)` per placed heavy lesson as the provisional working measure; the exact formula remains open for school confirmation. | P2/P5 scoring and score presentation. Changes BR-F16 and S-03. |
 | Q-07 | Lab/special-room split | Should a subject with lab work use the lab for all weekly hours, or split hours between a normal room and a lab? | V1 applies the entry's required room type to every occurrence; no split field exists (D13). If a split is required, the curriculum model and V1 scope must be revisited. | P3/P5; data model and UI. Changes BR-C05, H-07 and lesson generation. |
 | Q-08 | Official streams and curriculum | What are the final stream codes/names and the official curriculum for every academic year, level and stream (subjects, coefficients, weekly hours, room requirements) beyond the confirmed Sport 2h and no-padding rule (D14)? | The seeded stream list is provisional and all values in Section 11 are fictional placeholders. Sport is 2 periods per class per week and other subjects are never padded to a fixed total; the school supplies the remaining official values before real setup/UAT. | P2/P3 data loading and P8 UAT. Does not change code if limits hold. |
 | Q-09 | Room types and inventory | What is the final room-type vocabulary, and which rooms exist for each type? Are the four schema candidates final? | Room types are a controlled application list seeded/migrated in V1; existing candidates are provisional. No separate room-type CRUD page is planned. | P2 reference setup and P5 room constraints. Changes BR-B08, P14, H-07 and TS-07. |
@@ -1845,12 +1862,24 @@ The decisions in Section 1.6 are settled and are not reopened by this list. The 
 | Q-18 | Authentication operations | What are the password policy, inactivity timeout, maximum session lifetime, concurrent-session allowance, account lockout and password-recovery/reset procedure for the single Administrator? | One environment-seeded Administrator; strong hash; explicit logout; timeout/recovery to be fixed. No self-service reset or user-management screen in V1; operator changes environment/seed procedure. | P1 and P8 security review. Changes security config, login UX and operator runbook; does not change permissions model. |
 | Q-19 | Non-functional numeric targets | Are the proposed p95/p99 latency, load, headroom, backup, RPO/RTO and browser targets in Section 14 acceptable to the school? | All numeric NFR targets marked **proposed** are engineering targets pending confirmation; correctness and data-safety requirements are not optional. | P8; performance/scale test plan. Adjust NFR-01–NFR-05 and AC-46 if needed. |
 | Q-20 | Localisation | When will French and Arabic be needed, in which order, and should official reference data (streams, subjects, names) be stored bilingually? | V1 UI is English only with externalised strings and RTL-ready layout; users enter official names as supplied. No bilingual schema or translation workflow in V1. | Later phase; may affect master-data schema and UI strings. |
-| Q-21 | Solve time setting | May the Administrator lower the up-to-120-second budget per solve, and is 120 seconds the default? | One global setting from 1 to 120 seconds, default 120 (target maximum 2 minutes); all solves use the stored value and return the best result in that budget. | P2 settings UI and P5 solver. Changes BR-F19, BR-F28, NFR-04 and UI copy. |
 | Q-22 | Published deletion and retention | Is there any retention period after which Published/Archived timetables, score snapshots or absences may be purged? | No application deletion of Published/Archived timetables; history is retained indefinitely within the database backup lifecycle. | P6/P7 and operations. If a retention policy is required, add an authorised archival/purge design; never delete by default. |
+| Q-23 | School timetable review | Have school reviewers supplied timetable review notes, corrections or sign-off for the provisional scenarios and demo data? | Review notes: **"none yet"**; school review remains open (D20). | P8 UAT; may change demo data, scenario assumptions and acceptance evidence. |
+| Q-24 | Demo/seed staffing plan | Should the approved demo seed rebalancing be applied as planned (add 7 same-subject teachers AR, EN, EPS, FR, INFO, MATH, PHY; staff 11 unstaffed offerings; redistribute 67 excess periods so all teachers are at or below 16), or should approved per-teacher overrides be used instead? | Not applied; no database or seed change. The plan is approved only as a later task; the exact proposed SQL/diff must be shown and approved before any change (D19). | Later demo-data task and P8 UAT; affects staffing data and scenario evidence. |
 
-### 17.3 Design assumptions
+### 17.3 Questions resolved by the P0-3 decision lock
 
-These are the working assumptions that make the design concrete. They are not additional school rules and must be revisited if an answer to Section 17.2 changes.
+These questions were open before P0-3 and are now settled; they are kept here so the decision trail remains explicit. Any change must be recorded in Section 1.6 and reflected in the affected rules and tests.
+
+| ID | Topic | Resolution | Decision |
+|---|---|---|---|
+| Q-03 | Soft-rule weights | Four positive, configurable weights remain; **10/6/4/3** (class gaps / teacher gaps / heavy subjects / subject spread) are approved as provisional working defaults and are not school rules. Class gaps remain the intended first priority in calibration. | D17 |
+| Q-04 | Gap definitions | S-01/S-02 count empty periods strictly between the first and last placed lesson of a class/teacher per day; lunch break is not modelled. | D17 |
+| Q-06 | Subject spread | S-04 counts `occurrenceCount - 1` for each class/subject/day with repeated occurrences. | D17 |
+| Q-21 | Solve time setting | One global setting from **1 to 600 seconds**, default **120 seconds**; solves execute in the background and can be stopped, keeping the best result found so far. This replaces the earlier 120-second cap assumption. | D09 |
+
+### 17.4 Design assumptions
+
+These are the working assumptions that make the design concrete. They are not additional school rules and must be revisited if an answer to Section 17.2 or 17.3 changes.
 
 | ID | Assumption | Where it is reflected |
 |---|---|---|
@@ -1872,7 +1901,7 @@ These are the working assumptions that make the design concrete. They are not ad
 
 ### A.1 Purpose and baseline
 
-This appendix is the **only** part of the document that describes the current code. It is a baseline assessment, not a substitute for the target design. Baseline checked on 24 December 2026 on `main` at commit `f55e578` (which includes frontend fix `4d623a5`). No application code, schema or data was changed to produce this document.
+This appendix is the **only** part of the document that describes the current code. It is a baseline assessment, not a substitute for the target design. Baseline checked on 25 December 2026 on `feature/p0-3-decision-lock` at commit `1789447`: the application code is `main` at `f55e578` (including frontend fix `4d623a5`) plus frontend weekly-limit fixes `9f5c989` and `1789447`; the P0 prototype and P0-3 decision documentation are separate from the main app. No backend, schema or data changes were made for P0-3.
 
 The repository is a Spring Boot 4 / Java 21 backend, a React 19 / Vite frontend and PostgreSQL, run with Docker Compose and Flyway. The schema is still only `V1__init.sql`. Per the migration rule, that file must not be edited; every target difference below must be delivered by new forward Flyway migrations and matching services/pages.
 
@@ -1885,7 +1914,7 @@ The repository is a Spring Boot 4 / Java 21 backend, a React 19 / Vite frontend 
 | Academic setup CRUD (backend + UI) | REST CRUD and pages for academic years, levels, streams, subjects and rooms. Academic-year labels/date checks, unique codes, level `orderNo ≥ 1`, class/enrollment capacity nullable = unlimited, stream/subject length limits. |
 | Students and classes | Students page and backend CRUD; Classes page with academic-year/level/stream filters, capacity-null display, home-room selection; Class detail with Overview, Students and Staffing tabs. |
 | Enrollment operations | Backend list/get/create/update/delete plus frontend enroll dialog, status changes and removal. Service checks duplicate class enrollment, at most one ACTIVE per year and finite class capacity; null capacity is unlimited. |
-| Teachers and staffing | Teacher page/backend CRUD with one specialty, optional daily limit 1–7, derived weekly hours/classes count for a selected or effective academic year; no weekly limit/override or shortage diagnostic exists in the backend. Class Staffing lets the Administrator assign/change/remove a teacher; backend restricts a teacher to their own subject, one assignment per class-subject and a subject present in the class curriculum. |
+| Teachers and staffing | Teacher page/backend CRUD with one specialty, optional daily limit 1–7, derived weekly hours/classes count for a selected or effective academic year; no configurable weekly limit/override or shortage diagnostic exists in the backend. The Staffing assign dialog warns on a hard-coded 16-hour baseline and projected-load overage (see A.3). Class Staffing lets the Administrator assign/change/remove a teacher; backend restricts a teacher to their own subject, one assignment per class-subject and a subject present in the class curriculum. |
 | Curriculum | Backend CRUD and Curriculum page per level + stream with coefficient and weekly hours; total weekly hours displayed against 35; duplicate/positive validation. |
 | Frontend foundation | Authenticated-shell layout is **not** present yet, but the baseline has an app shell, navigation, page header, tables, dialogs, form validation, query cache, loading/empty/error states, toast feedback and a style guide. UI strings are centralised in English. |
 | Operations | Backup and restore scripts, environment template, local/prod Compose configuration, README runbook. |
@@ -1901,7 +1930,7 @@ The repository is a Spring Boot 4 / Java 21 backend, a React 19 / Vite frontend 
 | Enrollment and DB invariants | Service-level checks for active uniqueness and capacity; schema has `UNIQUE(student_id, class_id)` and no `academic_year_id`, no partial unique index. Frontend capacity fixes exist. | Add `academic_year_id` with backfill and composite FK to class/year; add DB partial unique index for one ACTIVE per student/year; map constraint violations to 409; disallow changing student/class on update; add absence-aware delete restriction and class row locking for capacity. Current service checks are not the final concurrency guarantee. |
 | Teaching assignments | Table `teaching_assignments` has a hard `UNIQUE(class_id, subject_id)` and no active/version fields; changing teacher updates the row in place. Class staffing shows assignments; teacher load query works. | Add `active`, `created_at`, `ended_at`, partial unique ACTIVE per class-subject and version-on-change semantics; old lessons must keep the old assignment. Implement `F20` staleness. |
 | Teacher availability | Schema has `teacher_availability(id, teacher_id, time_slot_id, available boolean)` but no API/page/solver use. | Target uses per-teacher unavailable slot rows (no row = available) exposed in Teacher detail; migrate or map the baseline table and enforce in readiness/manual edits/solver. |
-| Teacher weekly limit and shortage reporting | Audit found the only 20-hour assumption in the main app: frontend `src/lib/constants.js` hard-codes `WEEKLY_HOURS_LIMIT = 20`, `strings.js` says “Over the 20-hour weekly limit”, and `features/classes/AssignTeacherDialog.jsx` flags `weeklyHours >= WEEKLY_HOURS_LIMIT`; backend has no global weekly limit, no per-teacher weekly override, no H-09 validation and no shortage diagnostic. | Remove the hard-coded 20-hour/`>=` assumption. Implement the global configurable hard limit (default 16, 1–35) in `solver_settings`, optional per-teacher `max_hours_per_week` override (1–35), hard H-09 enforcement in solver/readiness/manual edits/publish, and per-subject shortage reporting (subject + missing periods) in readiness/overview/workspace. Do not treat 20 as a school-confirmed value. |
+| Teacher weekly limit and shortage reporting | Frontend baseline now hard-codes `WEEKLY_HOURS_LIMIT = 16` in `src/lib/constants.js` with a `>` comparison and warns when projected load `weeklyHours + assignedHours` exceeds it (`AssignTeacherDialog.jsx`; commits `9f5c989` and `1789447`), and `strings.js` says “Over the 16-hour weekly limit”. The backend still has no configurable global weekly limit, no per-teacher weekly override, no H-09 validation and no shortage diagnostic. | Remove the hard-coded frontend 16-hour assumption and source the effective limit from solver settings and any per-teacher override. Implement the global configurable hard limit (default 16, 1–35) in `solver_settings`, optional per-teacher `max_hours_per_week` override (1–35), hard H-09 enforcement in solver/readiness/manual edits/publish, and per-subject shortage reporting (subject + missing periods) in readiness/overview/workspace. The 16-hour default is a settled design default (D02), not a substitute for the configurable limit. |
 | Error handling | `GlobalExceptionHandler` returns Spring `ProblemDetail` for 400/404/409/500 with an `errors` list for bean validation and generic 409 for integrity violations. | Align to the Section 14.2 envelope: stable `code`, `fieldErrors`, `traceId`, explicit 403/422/503 mapping and safe details; ensure UI maps these consistently. Current error bodies are close in spirit but not the target contract. |
 | Overview | `/` page is a placeholder with no backend aggregation. | Implement the year-scoped overview endpoint and cards/alerts/links described in P02, sourcing timetable status, coverage, subject-shortage/H-09 overload alerts and readiness. |
 | Teacher/student UI | Teachers page lists CRUD and loads; no unavailability grid. Students page lacks year/status/active-class filters and enrollment-history drawer in the target form. | Add target elements on P03/P04; keep enrollment mutations on Class detail as designed. |
@@ -1914,11 +1943,11 @@ The repository is a Spring Boot 4 / Java 21 backend, a React 19 / Vite frontend 
 |---|---|---|
 | Login, session and role guard | Section 4, P01, BR-A01–BR-A05, J1 | Backend security configuration, `app_user`, bootstrap seed, password encoder, session/CSRF, auth endpoints/probe, frontend route guard and Login page. |
 | Time-slot management | P16, BR-B05–BR-B06 | `time_slots.enabled`, slot list/update API, Sunday–Thursday × 7 grid UI, enable/disable restrictions, seed migration alignment. |
-| Solver settings | P17, BR-F28, Q-01–Q-03, Q-21 | Singleton `solver_settings` with four weights, global hard weekly limit (default 16, 1–35), heavy threshold and solve time 1–120; validation, read/update endpoint and page; readiness failure when absent. |
+| Solver settings | P17, BR-F28, Q-01–Q-03, Q-05, Q-21 | Singleton `solver_settings` with four provisional configurable weights, global hard weekly limit (default 16, 1–35), heavy threshold and solve time 1–600 (default 120); validation, read/update endpoint and page; readiness failure when absent. |
 | Teacher weekly override and shortage reporting | P04, P06d, P08, P02, BR-E07, BR-E11, D02 | Optional per-teacher `max_hours_per_week` override (1–35), effective weekly limit display, H-09 overload markers and per-subject shortage reporting (subject + missing periods) across readiness/overview/workspace. |
 | Teacher unavailability | P04, BR-E05 | API/page grid to mark unavailable slots, using target availability semantics. |
 | Timetable lifecycle API and workspace | P07-P08, Section 7.3, BR-F01-BR-F29 | Draft create/list/detail/update/delete, validity defaults, occurrence generation, state/version fields, lineage; workspace page with By class/By teacher/By room grid, lesson cards, unplaced panel, score panel, staffing check and teacher weekly-load panel, Publish/Edit-as-new-draft actions. |
-| Timefold solver and readiness | 7.3.1–7.3.5, BR-F08–BR-F23, BR-E07, BR-E11 | Timefold dependency/adapter, problem snapshot, hard constraints H-01–H-09 (including the teacher weekly hard limit with per-teacher override), soft rules S-01–S-04 with four configurable weights, subject-shortage reporting, readiness checks TS-01–TS-10, async run tracking (≤ 120 s), partial result with reasons, score persistence and settings snapshot. |
+| Timefold solver and readiness | 7.3.1–7.3.5, BR-F08–BR-F23, BR-E07, BR-E11 | Timefold dependency/adapter, problem snapshot, hard constraints H-01–H-09 (including the teacher weekly hard limit with per-teacher override), soft rules S-01–S-04 with four provisional configurable weights, subject-shortage reporting, readiness checks TS-01–TS-10, async background run tracking with configurable 1–600 s budget (default 120 s) and Stop keeping the best result, partial result with reasons, score persistence and settings snapshot. |
 | Manual edits, locks and refresh | 7.3.6, BR-F24–BR-F26 | Move/place/unplace validation, lock/unlock, stale detection and refresh, optimistic concurrency, score recalculation. |
 | Publish, replace, archive | 7.3.7, Section 8.1, BR-F03–BR-F06 | Publish gate service/API/UI, confirmation, transaction ending/archiving old timetable, derived draft flow, DB exclusion usage, archive browsing, read-only enforcement. |
 | Timetable score persistence | 9.2, BR-F21 | `timetable_score` entity/migration and write/read integration with solve/manual edits. |
@@ -1943,12 +1972,12 @@ This list is a migration checklist, **not** SQL to run. Every change requires it
 | `timetables` | Add `derived_from_id` self-FK, `published_at`, `archived_at`, `version`; keep the `no_overlapping_published` exclusion constraint. Validate/backfill status-related timestamps. |
 | `lessons` | Add `unplaced_reason`; add placement/lock/reason CHECKs; use partial unique index on `(timetable_id, time_slot_id, room_id)` for placed rows; keep cascade delete only from Draft timetables. |
 | `timetable_score` | New one-to-one table keyed by `timetable_id` with total, criteria/settings snapshot JSON and calculated timestamp; no weekly-warning payload because H-09 is hard. |
-| `solver_settings` | New singleton table with four weights, global hard weekly limit (`weekly_hours_limit`, default 16, 1–35), heavy-coefficient threshold, solve time 1–120 and updated timestamp. |
+| `solver_settings` | New singleton table with four weights, global hard weekly limit (`weekly_hours_limit`, default 16, 1–35), heavy-coefficient threshold, solve time 1–600 (default 120) and updated timestamp. |
 | `absence` | New table with enrollment, lesson, date, status, note, recording user and timestamp; unique enrollment/lesson/date; FK restrictions. |
-| seed data (`V1__init.sql`) | No subject, curriculum, teacher or Sport rows are seeded and `V1__init.sql` must not be edited. Sport=2 (no padding) and fictional teacher capacity are setup/scenario data; any future seed change needs explicit approval and a reviewed forward migration. |
+| seed data (`V1__init.sql`) | No subject, curriculum, teacher or Sport rows are seeded and `V1__init.sql` must not be edited. Sport=2 (no padding) and fictional teacher capacity are setup/scenario data. P0-3 approved a later demo-rebalancing task only (add 7 same-subject teachers, staff 11 unstaffed offerings, redistribute 67 excess periods so all teachers are at or below 16; approved overrides are an alternative); no seed change is made now, and the exact proposed SQL/diff must be shown and approved before any change (D19, Q-24). |
 | `terms`, `assessments`, `grades`, `subject_room_requirements` | Present in baseline but not part of the V1 target ERD. Leave untouched unless a reviewed migration repurposes them; grades remain Later. `subject_room_requirements` is superseded by `curriculum_entry.required_room_type` in the target. |
 
 ### A.6 Summary
 
-The baseline is a solid CRUD foundation for academic setup, students, classes, enrollment logic, teachers and staffing, with a React shell and Docker/Flyway plumbing. It does **not** yet contain the V1 differentiators: authentication, time-slot configuration, solver settings, Timefold scheduling, timetable lifecycle, scoring, publishing, Overview data or absences. The read-only Sport=4h/20-hour audit found **no** Sport=4h assumption in database seed or backend data (no subjects/curriculum are seeded and no `SPORT` reference exists); the only 20-hour assumption is the hard-coded frontend `WEEKLY_HOURS_LIMIT = 20` with `>=`. The highest-risk early work is the P0 solver prototype and the forward migrations that make enrollment, scheduling and H-09 hard-limit invariants enforced.
+The baseline is a solid CRUD foundation for academic setup, students, classes, enrollment logic, teachers and staffing, with a React shell and Docker/Flyway plumbing. It does **not** yet contain the V1 differentiators: authentication, time-slot configuration, solver settings, Timefold scheduling, timetable lifecycle, scoring, publishing, Overview data or absences. The read-only Sport=4h/weekly-limit audit found **no** Sport=4h assumption in database seed or backend data (no subjects/curriculum are seeded and no `SPORT` reference exists); the frontend now hard-codes the 16-hour default with a projected-load warning (commits `9f5c989`, `1789447`) but has no configurable/effective limit, and the backend has no weekly-limit or shortage implementation. The P0 solver prototype and P0-3 decision lock are complete in the throwaway prototype and documentation; production scheduling, the forward migrations that make enrollment and scheduling invariants enforced, and authentication remain the highest-risk early work.
 

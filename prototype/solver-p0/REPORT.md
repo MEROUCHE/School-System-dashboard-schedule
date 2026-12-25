@@ -1,17 +1,25 @@
-# P0-2 report - Timefold rules, validation and benchmarks
+# P0-2 evidence and P0-3 decision lock report
 
-Date: 2026-12-24
-Branch: `feature/p0-2-html-export` (P0-2 rules plus latest corrections and HTML report)
-Status: P0-2 experimental rules implemented and tested; **P0-3 decision lock is not done**.
+Date: 2026-12-25
+Branch: `feature/p0-3-decision-lock` (P0-2 evidence plus P0-3 decision lock; P0-2 prototype work was on `feature/p0-2-html-export`)
+Status: **P0 complete** - P0-2 experimental rules implemented and tested; **P0-3 decision lock done** and the P0 exit gate accepted.
 
-This is the P0-2 evidence report, not the P0 exit-gate report. The soft-rule
-formulas, weights and reason heuristics below remain **experimental prototype
-choices** for review in P0-3. The teacher weekly limit is now a hard rule
-(H-09, default 16, optional per-teacher overtime override), Sport is 2 periods
-per class per week without padding, and `docs/design.md` was updated to match
-the settled rules and a read-only audit of the main app's seed/curriculum data.
-Nothing in `backend/`, `frontend/`, the database, `V1__init.sql` or compose
-files was changed.
+This report carries the P0-2 evidence and records the P0-3 decision lock
+(Section 10). The P0-2 measurements below remain experimental prototype
+evidence; P0-3 accepted the constraint model and scoring hooks as recorded in
+`docs/design.md` Section 1.6 (D01-D21) and Section 17. The teacher weekly limit
+is a hard rule (H-09, default 16, configurable 1-35, optional per-teacher
+overtime override); Sport is 2 periods per class per week without padding;
+solve time now defaults to 120 s, configurable 1-600 s, runs in the background
+and can be stopped while keeping the best result so far. Soft weights remain
+provisional and configurable; the S-03 threshold (2.5) and exact formula remain
+open for school confirmation.
+
+Nothing in `backend/`, the database, `V1__init.sql` or compose files was
+changed by P0-2 or P0-3. The only related main-app change is the separately
+committed frontend weekly-limit/projected-load warning fix (`9f5c989`,
+`1789447`); P0-3 itself changed documentation only (including regenerated
+`docs/design.pdf`).
 
 ## 1. Scope delivered
 
@@ -36,7 +44,11 @@ files was changed.
   Timefold 2.9.0 / Spring Boot 4.2.0 compatibility check.
 - Self-contained HTML report export with staffing check, teacher weekly load,
   soft-measure details and class/teacher grids.
-- 66 automated tests, all passing.
+- P0-3 decision lock: approved model/scoring/UX decisions recorded in
+  `docs/design.md` (D15-D21), resolved questions Q-03/Q-04/Q-06/Q-21 moved to
+  Section 17.3, remaining open items Q-01/Q-02/Q-05/Q-23/Q-24 recorded, and the
+  S-03 heavy-subject comparison evidence summarized in Section 10.
+- 66 automated tests, all passing (no prototype code changed for P0-3).
 
 ## 2. Versions and toolchain
 
@@ -113,7 +125,7 @@ files was changed.
 | H-08 | teacher/day count > daily limit | same rule; null limit skipped | `count - dailyMax` |
 | H-09 | teacher/week count > effective weekly limit | same rule; per-teacher override else global; strictly above only | `count - effectiveWeeklyLimit` |
 
-### Soft rules S-01..S-04 (provisional measures)
+### Soft rules S-01..S-04 (provisional measures, accepted by P0-3)
 
 | ID | Measure used in P0-2 | Weight (baseline fictional) |
 |---|---|---|
@@ -125,10 +137,15 @@ files was changed.
 Lunch break is not modelled; gaps count all empty periods between first and
 last lesson. H-09 counts **placed** periods per teacher across the week; the
 staffing shortage check compares required subject periods with effective
-teacher capacity on current assignments. Soft formulas, thresholds and weights
-remain unresolved design questions (Q-02, Q-03, Q-21) and must be accepted or
-changed in P0-3. The H-09 rule and default 16 are settled; only optional
-override approval metadata remains open under Q-01.
+teacher capacity on current assignments.
+
+P0-3 accepted the S-01/S-02 gap measure, the S-04 repeated-occurrence measure
+(`occurrenceCount - 1`) and the four positive configurable weights with
+working defaults 10/6/4/3 as provisional (not school rules). The current S-03
+measure `(periodNo - 1)` per placed heavy lesson is retained provisionally, but
+threshold 2.5 and the exact formula remain open for school confirmation
+(Q-02, Q-05). The H-09 rule, default 16 and range 1-35 are settled; only
+optional override approval metadata remains open under Q-01.
 
 ## 5. Test results
 
@@ -226,7 +243,8 @@ benchmark and 5-weight experiments) are **superseded** by the Sport=2,
 28-period scenarios and hard H-09; they are not comparable to Section 6.2/6.3
 and were not carried forward as evidence for the current rules. The benchmark
 harness still supports `--benchmark` up to 600 s and `--weights` with four
-weights for future P0-3 experiments.
+weights for prototype experiments; the P0-3 heavy-subject comparison outcome
+is recorded in Section 10.2.
 
 ## 7. Timefold 2.9.0 vs Spring Boot 4.2.0 / Java 21 compatibility
 
@@ -267,52 +285,154 @@ Caveats for P5 integration (not blockers):
 3. The prototype uses plain `timefold-solver-core:2.9.0` with Jackson 2.23.1
    and does not exercise Spring Boot autoconfiguration.
 
-## 8. Design differences and open questions for P0-3
+## 8. P0-2 design differences and their P0-3 dispositions
 
-1. **Atomic `Placement` planning variable** replaces P0-1's separate
-   `timeSlot`/`room` variables; the P0-3 decision log should accept this model
-   or require a different search design.
-2. **Medium completeness level** (`-1medium` per not fully placed lesson) is a
-   P0-2 addition to prioritise completeness. Confirm that completeness should
-   remain a medium score level rather than a separate objective.
-3. **Soft formulas are provisional** (Section 4): gap definition and
-   lunch-break handling (S-01/S-02), heavy earliness measure (S-03) and spread
-   measure (S-04) remain open in Q-02/Q-03/Q-21. There are four soft weights;
-   P0-3 must lock the `solver_settings` shape for P2.
-4. **Hard weekly limit and shortage reporting.** H-09 is enforced on placed
-   periods at solve/validate time; `StaffingShortageAnalyzer` checks current
-   assignments against effective limits and reports per-subject shortfalls.
-   P0-3 should confirm the diagnostic wording and whether an approval reason or
-   expiry for `max_hours_per_week` is needed (Q-01); V1 design currently uses a
-   plain nullable override.
-5. **Unplaced reason analyzer is a heuristic.** Counterfactual relaxation order
-   (locks, daily limit, then single-factor unavailability/room/class, else
-   `NO_COMMON_SLOT`) and the deterministic context string produce stable,
-   testable reasons, but are not a proof of infeasibility. `NO_COMMON_SLOT` is
-   also the fallback when the final partial placement still has a legal
-   position (search quality). Confirm category semantics and whether full
-   context belongs in persistence.
-6. **Invalid locked placement.** P0-2 keeps a pinned invalid lesson and reports
-   it through the independent validator (tested for H-06). P5 must implement
-   TS-08 blocking readiness before solving.
-7. **120 s budget vs 10-minute benchmark.** Normal CLI solves cap at 120 s;
-   `--benchmark` allows up to 600 s. The current 2-minute 20-class run completes
-   well within budget; whether a 10-minute production option is needed remains
-   open.
-8. **Spring Boot starter integration** (Jackson order, autoconfiguration) needs
-   a backend-side smoke check when P5 adds the dependency.
-9. **Read-only main-app audit.** `V1__init.sql` seeds only levels, streams and
-   35 time slots (no subjects/curriculum/teachers/SPORT), and the backend has
-   no weekly-limit implementation. The only 20-hour assumption found is the
-   frontend hard-coded `WEEKLY_HOURS_LIMIT = 20` with `>=` in
-   `AssignTeacherDialog.jsx` and its strings. It must be replaced in P2-P5 by
-   the global hard limit (default 16) and per-teacher override; no DB/seed
-   edits were made and any future seed change needs explicit approval.
+1. **Atomic `Placement` planning variable.** Accepted in P0-3 (D15): one
+   planning variable `Placement(time_slot, room)` with both values set together
+   or both null. Locks are `@PlanningPin`; invalid locked placements are caught
+   by TS-08 readiness in P5.
+2. **Medium completeness level.** Accepted in P0-3 (D16): `-1` per unplaced or
+   partially placed lesson after hard violations and before soft penalties.
+   Publish completeness remains the separate H-10 gate.
+3. **Soft formulas and weights.** Resolved in P0-3 (D17):
+   - S-01/S-02 count empty periods strictly between the first and last placed
+     lesson per class/teacher per day; lunch break is not modelled.
+   - S-03 keeps the current prototype formula `(periodNo - 1)` per placed heavy
+     lesson; threshold 2.5 and the exact formula remain **open for school
+     confirmation** (Q-02, Q-05).
+   - S-04 counts `occurrenceCount - 1` per class/subject/day with repeated
+     occurrences.
+   - The four positive weights are configurable; 10/6/4/3 are provisional
+     working defaults, not school rules. The `solver_settings` shape is locked
+     for P2: four weights, weekly hard limit 1-35 (default 16), positive heavy
+     threshold, solve time 1-600 s (default 120 s).
+4. **Hard weekly limit and shortage reporting.** Approved in P0-3: pre-solve
+   capacity/shortage reporting (TS-06, BR-E11) plus the projected-load
+   assignment warning; demo seed rebalancing is deferred and no DB change is
+   made now (D19, Q-24). H-09 is enforced on placed periods; the global limit
+   (default 16, range 1-35) and optional per-teacher override are settled.
+   Whether an approved override records a reason, approver or expiry remains
+   open (Q-01).
+5. **Unplaced reason analyzer is a heuristic.** Approved in P0-3 (D18): six
+   stable categories (`TEACHER_UNAVAILABLE`, `DAILY_LIMIT`,
+   `CLASS_SLOT_SHORTAGE`, `ROOM_TYPE_UNAVAILABLE`, `LOCKED_CONFLICT`,
+   `NO_COMMON_SLOT`) with context and deterministic sorting. The counterfactual
+   relaxation order is documented as a heuristic, not a proof of infeasibility;
+   `NO_COMMON_SLOT` remains the search-quality fallback.
+6. **Invalid locked placement.** Accepted in P0-3: `@PlanningPin` locks remain;
+   P5 implements TS-08 readiness that blocks invalid locks before solving.
+7. **Solve time and long runs.** Resolved in P0-3 (D09): production solves
+   default to 120 seconds, configurable 1-600 seconds, run in the background
+   across navigation and can be stopped while keeping the best result found so
+   far. This replaces the earlier 120-second cap/assumption in Q-21 and related
+   rules, UI descriptions, sequence diagrams and acceptance criteria. The
+   throwaway CLI was not changed: its normal solve remains capped at 120 s and
+   `--benchmark` supports up to 600 s.
+8. **Spring Boot starter integration.** Accepted in P0-3 (D21): Timefold Solver
+   2.9.0 against Spring Boot 4.2.0 / Java 21; the Jackson BOM ordering and
+   Spring context smoke test remain a P5 backend task when the dependency is
+   added.
+9. **Read-only main-app audit and weekly-limit warning.** `V1__init.sql` seeds
+   only levels, streams and 35 time slots (no subjects/curriculum/teachers/
+   SPORT), and the backend has no weekly-limit or shortage implementation. The
+   frontend now hard-codes `WEEKLY_HOURS_LIMIT = 16` with a `>` comparison and
+   warns when projected load `weeklyHours + assignedHours` exceeds 16
+   (`AssignTeacherDialog.jsx`, strings; commits `9f5c989`, `1789447`). The
+   remaining target work is to source the effective limit from settings and
+   per-teacher overrides in P2-P5. No DB/seed edits were made; the approved demo
+   seed plan is recorded in Section 10.4 and needs exact SQL/diff approval first.
 
 ## 9. Next step
 
-**P0-3** - review and lock the constraint model, scoring hooks and decision log
-above; resolve domain-shaping open questions (thresholds and weights may remain
-configurable). No application, schema, DB, migration or compose changes were
-made by P0-2; `docs/design.md` was updated for the settled H-09/D14 rules and
-the read-only audit findings.
+**P0 is complete.** The next global roadmap task is **`P1-2`** - Authentication
+backend (deployment blocker): `app_user` via the first forward Flyway
+migration, environment-seeded Administrator, password hashing, session cookie,
+CSRF, login/session/logout endpoints and deny-by-default ADMIN filter. `P1-3`
+(login page/guard/shell) and `P1-4` (authentication integration tests) follow
+and all three must be Done before any deployment or production exposure.
+Approved demo-seed details and school-confirmation items (Q-01, Q-02, Q-05,
+Q-23, Q-24) remain follow-ups; they do not block P1-2. No application, schema,
+DB, migration or compose changes were made by P0-2 or P0-3.
+
+## 10. P0-3 decision lock (2026-12-25)
+
+P0-3 reviewed the P0-2 report and locked the model, rules and UX decisions
+below in `docs/design.md` (version 1.1, D15-D21 in Section 1.6 and Section 17)
+and in `prototype/solver-p0/README.md`. No application, prototype, schema, DB,
+migration or compose changes were made.
+
+### 10.1 Approved decisions
+
+- **Approved P0-3 package:** hard weekly limit default 16 hours with optional
+  per-teacher override (Q-01 approval metadata remains open); Sport 2h per class
+  per week with no padding (D14); keep the current S-03 heavy-subject rule;
+  pre-solve capacity/shortage reporting plus projected-load assignment warning;
+  no DB change now; demo seed rebalancing deferred; timetable review notes
+  **"none yet"** with school review open; soft weights provisional and
+  configurable.
+- **P0-2 handoff recommendations accepted:** atomic `Placement`; medium `-1`
+  completeness with H-10 as the separate publish gate; S-01/S-02 gaps strictly
+  between first/last lesson per day (no lunch modelling); S-04
+  `occurrenceCount - 1` per class/subject/day; four positive weights
+  (provisional working defaults 10/6/4/3); weekly limit 1-35 default 16;
+  positive heavy threshold; six unplaced-reason categories; `@PlanningPin`
+  locks with TS-08 readiness; default solve 120 s.
+- **Solve-time change:** default **120 s**, configurable **1-600 s**. Long runs
+  execute in the background, remain visible across navigation, and can be
+  stopped by the Administrator; stopping keeps the best result found so far
+  (saved as full or partial with score/reasons). This replaces the prior
+  120 s cap/assumption in Q-21, BR-F19, NFR-04, AC-25/AC-29/AC-46, the
+  `solver_settings` schema check and related flowcharts/sequence diagrams.
+- **Heavy-subject rule:** current S-03 rule retained; threshold **2.5** and the
+  exact earliness formula remain provisional and open for school confirmation
+  (Q-02, Q-05). This threshold is a working value, not a school rule.
+- **Demo data:** adding 7 teachers is approved only as a later task; no
+  database or seed data changes now. The exact proposed SQL/diff must be shown
+  and approved before any change.
+- **Review notes:** recorded as **"none yet"**; school timetable review remains
+  open (Q-23).
+- **Documentation state:** `docs/design.md` is version 1.1 dated 25 December
+  2026; closed questions Q-03/Q-04/Q-06/Q-21 are in Section 17.3, open Q-23/Q-24
+  were added to Section 17.2, and `docs/design.pdf` was regenerated.
+
+### 10.2 S-03 heavy-subject comparison evidence
+
+The P0-3 heavy-subject comparison found that the current S-03 baseline rule
+outperformed the P5-P7-only variants on the prototype comparison. Raw logs for
+that comparison were not retained in the workspace, so only this qualitative
+result is recorded; no numeric comparison values are claimed. Because the
+baseline was preferred in the comparison, the current S-03 rule is retained
+and threshold 2.5 and the exact formula remain open for school confirmation
+(Q-02, Q-05).
+
+### 10.3 Remaining open items
+
+| Item | Status / next action |
+|---|---|
+| Q-01 overtime override approval metadata | Open: decide whether an approved override records a reason, approver or expiry; V1 currently assumes a plain nullable numeric override. |
+| Q-02 heavy-subject threshold | Open for school confirmation: threshold 2.5 is the provisional working value; comparison is strictly greater than the configured positive threshold. |
+| Q-05 heavy-subject earliness formula | Open for school confirmation: current prototype `(periodNo - 1)` per placed heavy lesson is retained provisionally. |
+| Q-23 school timetable review | Open: review notes are **"none yet"**. |
+| Q-24 demo/seed staffing plan | Open/deferred: exact SQL/diff must be shown and approved before any database or seed change. |
+| Timefold starter/Jackson alignment | P5 backend smoke test when Timefold is added; Timefold 2.9.0 matches Spring Boot 4.2.0 / Java 21 at build/dependency level. |
+| Other design questions | Q-07-Q-20 and Q-22 remain in `docs/design.md` Section 17.2. |
+
+### 10.4 Approved demo seed plan (not applied)
+
+The later demo-seed rebalancing plan is approved in principle only:
+
+- add 7 same-subject teachers (AR, EN, EPS, FR, INFO, MATH, PHY);
+- staff 11 unstaffed offerings;
+- redistribute 67 excess periods so all teachers are at or below 16 hours;
+- approved per-teacher overrides are an alternative where appropriate.
+
+No database or seed change is made now and `V1__init.sql` is untouched. The
+exact proposed SQL/diff must be shown and approved before any change.
+
+### 10.5 Related main-app change (committed separately)
+
+The frontend `AssignTeacherDialog` already warns when projected load
+`weeklyHours + assignedHours > 16`, with matching strings updates and lint/build
+passing (commit `1789447`, following `9f5c989`). This is the projected-load
+assignment warning accepted above; it is committed separately from the P0
+prototype and P0-3 documentation changes.

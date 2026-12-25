@@ -1,19 +1,27 @@
 # Solver P0 prototype (throwaway)
 
-Standalone, throwaway Timefold Solver prototype for roadmap tasks **P0-1** and
-**P0-2**. It is deliberately independent of `backend/` and `frontend/`: nothing
-in the main application depends on this module, and the prototype does not
-touch the database or `V1__init.sql`.
+Standalone, throwaway Timefold Solver prototype for roadmap tasks **P0-1**,
+**P0-2** and the **P0-3** decision lock. It is deliberately independent of
+`backend/` and `frontend/`: nothing in the main application depends on this
+module, and the prototype does not touch the database or `V1__init.sql`.
 
-> **Scope: P0-2 only.** The module implements experimental Section 7.3 hard
-> rules H-01..H-09 and soft rules S-01..S-04, an independent post-solve hard-rule
-> validator and score evaluator, deterministic partial-solution reasons, weight
-> experiments, and single-solve benchmarks. The teacher weekly limit is a hard
-> rule: default 16 periods, configurable globally, with an optional per-teacher
-> overtime override. Fictional scenarios use Sport = 2 periods/week without
-> padding other subjects to 30 periods. Weights, thresholds and remaining hours
-> are fictional experiment placeholders; they are **not** school rules.
-> The P0 exit gate (decision lock) is **P0-3** and has not been done yet.
+> **Scope: P0-2 implementation with P0-3 decision lock complete.** The module
+> implements Section 7.3 hard rules H-01..H-09 and soft rules S-01..S-04, an
+> independent post-solve hard-rule validator and score evaluator,
+> deterministic partial-solution reasons, weight experiments, and single-solve
+> benchmarks. The teacher weekly limit is a hard rule: default 16 periods,
+> configurable 1-35, with an optional per-teacher overtime override. Fictional
+> scenarios use Sport = 2 periods/week without padding other subjects to 30
+> periods. The P0-3 decision lock is **done** (2026-12-25): the model, rules and
+> hooks are accepted in `docs/design.md` (Section 1.6 D01-D21 and Section 17)
+> and recorded in `REPORT.md` Section 10. Soft rules S-01/S-02/S-04 and the four
+> provisional configurable weights (working defaults 10/6/4/3) are accepted;
+> S-03 keeps the current `(periodNo - 1)` measure but threshold 2.5 and the
+> exact formula remain open for school confirmation (Q-02, Q-05); Q-01
+> override approval metadata, Q-23 review notes ("none yet") and Q-24 demo seed
+> details remain open/deferred. Solve time is 1-600 s, default 120 s, with
+> background execution and Stop keeping the best result. Demo seed
+> rebalancing is approved only as a later task and no DB/seed change was made.
 > Readiness checks TS-01..TS-10 and manual-edit/publish workflows remain for P5.
 
 ## Versions and toolchain
@@ -75,9 +83,12 @@ mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--scenario twe
 mvn -f prototype/solver-p0/pom.xml compile exec:java "-Dexec.args=--help"
 ```
 
-On PowerShell, keep `"-Dexec.args=..."` as one quoted argument. Normal solves
-accept 1-120 s; `--benchmark` accepts 1-600 s so the 2-minute and 10-minute
-checkpoints can be observed in one uninterrupted solve.
+On PowerShell, keep `"-Dexec.args=..."` as one quoted argument. The throwaway
+CLI was not changed by P0-3: its normal solves still accept 1-120 s and
+`--benchmark` accepts 1-600 s so the 2-minute and 10-minute checkpoints can be
+observed in one uninterrupted solve. The P0-3 production design (P5) specifies
+one configurable 1-600 s budget (default 120 s) running in the background with
+Stop keeping the best result found so far.
 
 ## Fictional datasets and scenarios
 
@@ -128,14 +139,14 @@ integrity only; readiness checks TS-01..TS-10 are outside P0-2.
   limits, then expands curriculum weekly hours into lesson occurrences. JSON
   `weeklyHoursLimit` is optional and defaults to 16.
 
-## Rules implemented (experimental)
+## Rules implemented (P0-2 prototype; model accepted by P0-3)
 
 `TimetableConstraintProvider` implements the rules; score levels are hard, then
 medium completeness, then weighted soft penalties. All hard penalties use one
 hard unit per violation unit. `HardRuleValidator` independently duplicates
 H-01..H-09 directly from the domain objects and never reads the Timefold score.
 
-| ID | Constraint | Penalty / measure (provisional) |
+| ID | Constraint | Penalty / measure (P0-2 prototype; P0-3 accepted) |
 |---|---|---|
 | H-01 | One placement per lesson: both slot and room, or neither | 1 hard per partially placed lesson |
 | H-02 | No class clash | `count - 1` hard per class/slot |
@@ -159,11 +170,15 @@ required periods, effective teacher capacity, teachers over their limit and
 shortfall periods when staffing cannot satisfy H-09; fictional scenarios add
 enough teachers to avoid shortages (or report them when they do not).
 
-The soft measures, weights and thresholds are provisional P0-2 experiment
-choices for design questions Q-02, Q-03 and Q-21; P0-3 must accept or change
-them. Soft rules S-01..S-04 never block solving or publishing. The global hard
-weekly limit default (16) and the H-09 rule are settled; only the optional
-per-teacher override approval metadata remains open under Q-01.
+P0-3 accepted the S-01/S-02 gap measures, the S-04 repeated-occurrence measure
+and the four positive configurable weights (working defaults 10/6/4/3) as
+provisional, not school rules (D17). The current S-03 measure
+`(periodNo - 1)` per placed heavy lesson is retained provisionally; threshold
+2.5 and the exact formula remain open for school confirmation (Q-02, Q-05).
+Soft rules never block solving or publishing. The global hard weekly limit
+default (16), range 1-35 and H-09 rule are settled; pre-solve capacity/shortage
+reporting and the projected-load assignment warning are approved. Only the
+optional per-teacher override approval metadata remains open under Q-01.
 
 ## Independent scoring and unplaced reasons
 
@@ -180,8 +195,9 @@ per-teacher override approval metadata remains open under Q-01.
   `ROOM_TYPE_UNAVAILABLE` (matching rooms occupied) or `CLASS_SLOT_SHORTAGE`;
   otherwise `NO_COMMON_SLOT`. A still-placeable unplaced lesson falls back to
   `NO_COMMON_SLOT` as a search-quality indicator. The analyzer is a P0-2
-  heuristic, not a proof of infeasibility; P0-3 should review its wording and
-  edge cases.
+  heuristic, not a proof of infeasibility; P0-3 approved its six stable reason
+  categories with context and deterministic sorting, documenting the
+  counterfactual order as a heuristic (D18).
 
 ## HTML export
 
@@ -229,6 +245,12 @@ earliness 285, subject spread repeats 104 (weighted penalties 50 / 192 / 1140 /
 
 ## Results and next step
 
-See [`REPORT.md`](REPORT.md) for the P0-2 evidence report: test results, 4-class
-and 20-class benchmark checkpoints across seeds, weight experiments, impossible
-case reasons, compatibility findings and open questions for **P0-3**.
+See [`REPORT.md`](REPORT.md) for the P0-2 evidence report (test results,
+4-class and 20-class benchmark checkpoints, impossible case reasons and
+compatibility findings) and Section 10 for the **P0-3 decision lock**
+(approved decisions, S-03 heavy-subject comparison evidence, remaining open
+items, approved-but-not-applied demo seed plan and related committed frontend
+projected-load warning). P0 is complete; the next global roadmap task is
+**`P1-2`** - Authentication backend (deployment blocker), followed by `P1-3`
+and `P1-4` before any deployment. No application, schema, DB or migration
+changes were made by P0-3.
