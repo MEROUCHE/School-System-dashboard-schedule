@@ -1,0 +1,2 @@
+# Keep frontend text files LF so Prettier checks pass consistently on Windows.
+* text=auto eol=lf
