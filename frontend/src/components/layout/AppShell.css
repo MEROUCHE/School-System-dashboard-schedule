@@ -106,6 +106,164 @@
   color: var(--color-muted);
 }
 
+.user-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 44px;
+  padding: 4px 10px 4px 4px;
+  border: var(--border-width) solid transparent;
+  border-radius: 999px;
+  color: var(--color-ink);
+  background: transparent;
+  transition:
+    background-color var(--transition),
+    border-color var(--transition);
+}
+.user-menu-trigger:hover,
+.user-menu-trigger[data-state='open'] {
+  background: var(--color-page);
+  border-color: var(--color-border);
+}
+.user-avatar {
+  inline-size: 34px;
+  block-size: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--border-width) solid var(--color-accent-line);
+  border-radius: 50%;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+}
+.user-menu-name {
+  max-inline-size: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.user-menu-content {
+  min-inline-size: 228px;
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-dialog);
+  z-index: 300;
+  animation: user-menu-in 120ms ease;
+}
+.user-menu-details {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+}
+.user-menu-detail-name {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-ink);
+  word-break: break-word;
+}
+.user-menu-detail-role {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+.user-menu-separator {
+  block-size: 1px;
+  margin: var(--space-2) 0;
+  background: var(--color-border);
+}
+.user-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  color: var(--color-ink);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+.user-menu-item[data-highlighted] {
+  background: var(--color-page);
+}
+.user-menu-item[data-disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.shell-notices {
+  max-inline-size: var(--content-max);
+  margin-inline: auto;
+  padding: var(--space-4) var(--space-6) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.shell-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+.shell-notice-text {
+  flex: 1;
+  min-inline-size: 0;
+}
+.shell-notice-error {
+  color: #8f2d2d;
+  background: var(--color-danger-soft);
+  border-color: #efdbdb;
+}
+.shell-notice-info {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-line);
+}
+.shell-notice-success {
+  color: var(--color-success);
+  background: var(--color-success-soft);
+  border-color: #cfe7db;
+}
+.shell-notice-dismiss {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 28px;
+  block-size: 28px;
+  margin: -4px -6px -4px 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  opacity: 0.75;
+}
+.shell-notice-dismiss:hover {
+  opacity: 1;
+  background: rgba(31, 42, 46, 0.06);
+}
+
+@keyframes user-menu-in {
+  from {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
 .mobile-menu-toggle {
   display: none;
   min-inline-size: 44px;
@@ -262,6 +420,19 @@
   .topbar-inner {
     padding-inline: var(--space-5);
     min-block-size: 60px;
+    gap: var(--space-4);
+  }
+  .topbar-right {
+    gap: var(--space-2);
+  }
+  .user-menu-name {
+    display: none;
+  }
+  .user-menu-trigger {
+    padding-inline-end: 8px;
+  }
+  .shell-notices {
+    padding: var(--space-4) var(--space-5) 0;
   }
   .app-content {
     padding: var(--space-6) var(--space-5) calc(88px + var(--space-6));

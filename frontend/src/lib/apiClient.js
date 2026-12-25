@@ -1,8 +1,13 @@
+import { emitAuthEvent } from '../features/auth/authEvents'
+
 const API_BASE = import.meta.env.VITE_API_BASE ?? '/api/v1'
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE'])
+const CSRF_COOKIE = 'XSRF-TOKEN'
+const CSRF_HEADER = 'X-XSRF-TOKEN'
 
 /**
  * Small error object used across the app.
- * @typedef {{ status: number, title: string, detail: string, fieldErrors: Record<string,string>, raw: unknown }} ApiError
+ * @typedef {{ status: number, code: string | null, title: string, detail: string, fieldErrors: Record<string,string>, raw: unknown }} ApiError
  */
 
 function isObject(value) {
@@ -88,14 +93,48 @@ function buildUrl(path, params) {
   return url.toString()
 }
 
+function readCookie(name) {
+  const prefix = `${name}=`
+  const entry = document.cookie.split('; ').find((part) => part.startsWith(prefix))
+  if (!entry) return null
+  const raw = entry.slice(prefix.length)
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}
+
+async function ensureCsrfToken() {
+  const existing = readCookie(CSRF_COOKIE)
+  if (existing) return existing
+
+  // A session probe always returns the CSRF cookie when it is missing (even on 401).
+  try {
+    await fetch(buildUrl('/auth/session'), {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    })
+  } catch {
+    // The real request below will report the connectivity failure.
+  }
+  return readCookie(CSRF_COOKIE)
+}
+
 /**
  * @returns {Promise<any>}
  */
-export async function request(path, { method = 'GET', params, body, signal } = {}) {
+export async function request(
+  path,
+  { method = 'GET', params, body, signal, suppressAuthEvent = false } = {},
+) {
   const url = buildUrl(path, params)
+  const normalizedMethod = method.toUpperCase()
   const options = {
     method,
     signal,
+    credentials: 'same-origin',
     headers: {
       Accept: 'application/json',
     },
@@ -106,6 +145,11 @@ export async function request(path, { method = 'GET', params, body, signal } = {
     options.body = JSON.stringify(body)
   }
 
+  if (!SAFE_METHODS.has(normalizedMethod)) {
+    const csrfToken = await ensureCsrfToken()
+    if (csrfToken) options.headers[CSRF_HEADER] = csrfToken
+  }
+
   let response
   try {
     response = await fetch(url, options)
@@ -113,6 +157,7 @@ export async function request(path, { method = 'GET', params, body, signal } = {
     // Network error / server unreachable.
     const error = {
       status: 0,
+      code: 'NETWORK_ERROR',
       title: 'Network error',
       detail: 'Could not reach the server. Check that the backend is running.',
       fieldErrors: {},
@@ -129,11 +174,25 @@ export async function request(path, { method = 'GET', params, body, signal } = {
     const problem = isObject(data) ? data : {}
     const error = {
       status: response.status,
+      code: typeof problem.code === 'string' ? problem.code : null,
       title: problem.title || problem.error || `Request failed (${response.status})`,
       detail: problem.detail || problem.message || '',
       fieldErrors: pickFieldErrors(problem),
       raw: data,
     }
+
+    if (!suppressAuthEvent) {
+      if (response.status === 401) {
+        emitAuthEvent({ type: 'UNAUTHORIZED' })
+      } else if (response.status === 403) {
+        if (error.code === 'PASSWORD_CHANGE_REQUIRED') {
+          emitAuthEvent({ type: 'PASSWORD_CHANGE_REQUIRED' })
+        } else {
+          emitAuthEvent({ type: 'FORBIDDEN', code: error.code, detail: error.detail })
+        }
+      }
+    }
+
     throw error
   }
 

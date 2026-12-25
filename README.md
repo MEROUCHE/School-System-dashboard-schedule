@@ -56,7 +56,7 @@ Never commit `.env`, paste its values into logs or pass `ADMIN_INITIAL_PASSWORD`
 - The initial password must be 12–128 characters with uppercase, lowercase, digit and symbol, without whitespace, and must not contain the username (case-insensitive). Missing or weak values fail startup with an error naming the variable, never the value. Correct the value in `.env` and restart the backend if this happens.
 - If an account already exists, bootstrap is skipped: existing credentials are never overwritten, and `ADMIN_INITIAL_PASSWORD` may be removed from `.env`.
 - At first login the Administrator must set a new password before using protected pages or APIs.
-- Five consecutive failed logins lock the account for 15 minutes; a successful login clears the failure count. Logout invalidates the session immediately.
+- Five consecutive failed logins lock the account for 15 minutes; a successful login clears the failure count. From the fifth failed attempt onward, the API returns `401 ACCOUNT_LOCKED` and the login page shows a clear temporary-lock message for 15 minutes instead of “invalid username or password”. Logout invalidates the session immediately.
 
 To reset a forgotten password from the server, run from Git Bash/WSL with the local `db` service running:
 
@@ -75,6 +75,14 @@ Swagger/OpenAPI (`/swagger-ui/**`, `/v3/api-docs/**`) requires an authenticated 
 ### Authentication API and CSRF
 
 The API exposes `GET /api/v1/auth/session`, `POST /api/v1/auth/login`, `POST /api/v1/auth/logout` and `POST /api/v1/auth/change-password`. Browser clients should call `GET /api/v1/auth/session` first (a 401 still issues the `XSRF-TOKEN` cookie) and send that cookie value in the `X-XSRF-TOKEN` header on every state-changing request. Session cookies are HttpOnly/SameSite=Lax with a 30-minute idle timeout; CSRF cookies are SameSite=Lax and Secure when session cookies are secure.
+
+### Frontend authentication
+
+- `/login` (P01) checks the session on load, shows field validation and clear error messages (including the temporary-lock message), and redirects already-authenticated users.
+- Protected routes are guarded. Anonymous visits to a protected URL go to `/login` while preserving the intended internal destination (including query string and hash), and return there after sign-in. Unsafe redirect targets are ignored.
+- Accounts flagged `mustChangePassword` are forced to `/change-password` after sign-in. The current password is verified, the same 12–128 character policy is checked on the client and server, and a successful change signs the session out and returns to `/login` with a success notice; the intended destination is preserved through the forced change.
+- The authenticated app shell shows the signed-in Administrator in the top-right account menu with Logout. Logout invalidates the server session immediately. Global 401 responses clear cached data and show a session-expired notice; 403 responses show an access-denied or expired-security-token notice, and `PASSWORD_CHANGE_REQUIRED` sends the user to `/change-password`.
+- The frontend API client sends same-origin credentials, reads the `XSRF-TOKEN` cookie and attaches it as `X-XSRF-TOKEN` on every non-safe request; if the cookie is missing it first obtains one from `GET /api/v1/auth/session`.
 
 ### Existing database data
 
@@ -156,7 +164,7 @@ The restore script asks for explicit confirmation, takes a safety backup first, 
 
 `compose.prod.yaml` runs `db`, `backend`, `frontend` and `caddy`. Only `caddy` publishes ports (80 and 443); the database and application services stay on the internal Docker network. Caddy terminates HTTPS for `APP_DOMAIN` and proxies to the frontend nginx container, which proxies `/api/` to the backend.
 
-> **Do not start or deploy the production stack until frontend login and the route guard are implemented and verified (P1-3/P1-4).** The backend authentication API and deny-by-default ADMIN guard are implemented, but the frontend still has no `/login` page or route guard. `compose.prod.yaml` is provided and validated as configuration only; it has not been deployed.
+> **Do not start or deploy the production stack until the remaining authentication integration tests and full P1 exit gate are complete (P1-4).** Backend authentication (P1-2) and the frontend login, route guard, forced password change and authenticated shell (P1-3) are implemented and the frontend flow has been browser-verified against an isolated temporary backend; P1-4 full-stack integration tests remain. `compose.prod.yaml` is provided and validated as configuration only; it has not been deployed.
 
 Before any future production use, set a real `APP_DOMAIN` and `ACME_EMAIL` in `.env`. To validate the configuration without starting it:
 

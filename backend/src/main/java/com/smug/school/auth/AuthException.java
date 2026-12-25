@@ -32,6 +32,11 @@ public class AuthException extends RuntimeException {
                 "Invalid username or password.");
     }
 
+    public static AuthException accountLocked() {
+        return new AuthException(HttpStatus.UNAUTHORIZED, "ACCOUNT_LOCKED", "Account temporarily locked",
+                "Too many failed sign-in attempts. Your account is temporarily locked for 15 minutes.");
+    }
+
     public static AuthException unauthenticated() {
         return new AuthException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "Unauthorized",
                 "Authentication is required.");

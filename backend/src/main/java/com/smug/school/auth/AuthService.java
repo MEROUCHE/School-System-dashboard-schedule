@@ -43,7 +43,7 @@ public class AuthService {
         Instant now = clock.instant();
         if (user.getLockedUntil() != null) {
             if (now.isBefore(user.getLockedUntil())) {
-                throw AuthException.invalidCredentials();
+                throw AuthException.accountLocked();
             }
             user.setFailedLoginAttempts(0);
             user.setLockedUntil(null);
@@ -54,6 +54,8 @@ public class AuthService {
             user.setFailedLoginAttempts(attempts);
             if (attempts >= MAX_FAILED_ATTEMPTS) {
                 user.setLockedUntil(now.plus(LOCKOUT_DURATION));
+                repository.save(user);
+                throw AuthException.accountLocked();
             }
             repository.save(user);
             throw AuthException.invalidCredentials();

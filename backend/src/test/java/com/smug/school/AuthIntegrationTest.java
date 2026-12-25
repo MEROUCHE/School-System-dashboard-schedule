@@ -275,21 +275,28 @@ class AuthIntegrationTest {
     @Test
     void fiveFailedLogins_lockAccountFor15Minutes_andResetClearsBlock() throws Exception {
         Csrf csrf = csrf();
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 4; i++) {
             login(USERNAME, "Wrong-Pass-2026!", csrf, null)
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
         }
+        login(USERNAME, "Wrong-Pass-2026!", csrf, null)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"))
+                .andExpect(jsonPath("$.detail").value(
+                        "Too many failed sign-in attempts. Your account is temporarily locked for 15 minutes."));
         AppUser locked = users.findByUsername(USERNAME).orElseThrow();
         assertThat(locked.getFailedLoginAttempts()).isEqualTo(5);
         assertThat(locked.getLockedUntil()).isNotNull();
         Instant now = Instant.now();
         assertThat(Duration.between(now, locked.getLockedUntil())).isBetween(Duration.ofMinutes(14), Duration.ofMinutes(16));
 
-        // Even the correct password is rejected while locked.
+        // Even the correct password is rejected while locked, with a clear lock message.
         login(USERNAME, INITIAL_PASSWORD, csrf, null)
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+                .andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"))
+                .andExpect(jsonPath("$.detail").value(
+                        "Too many failed sign-in attempts. Your account is temporarily locked for 15 minutes."));
 
         // The server-side reset procedure clears the lock and forces a change at next login.
         authService.resetPassword(USERNAME, RESET_PASSWORD);
