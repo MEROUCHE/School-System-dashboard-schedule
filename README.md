@@ -9,7 +9,7 @@ Single repository for the lycée administration system: a Spring Boot backend, a
 | `backend/` | Spring Boot 4 / Java 21 application, Flyway migrations, tests and `Dockerfile` |
 | `frontend/` | React 19 / Vite application, `Dockerfile` and `nginx.conf` |
 | `docs/` | SRS, diagrams and screenshots (existing screenshots currently live in `docs/screenshots/`) |
-| `scripts/` | Database backup and restore scripts |
+| `scripts/` | Database backup/restore and Administrator password reset scripts |
 | `compose.yaml` | Local development stack: `db`, `backend`, `frontend` |
 | `compose.prod.yaml` | Production stack: `db`, `backend`, `frontend`, `caddy` |
 | `Caddyfile` | Caddy HTTPS reverse proxy for production |
@@ -41,8 +41,40 @@ Then set the real values in `.env`. The file is ignored by Git and must never be
 | `DB_PORT` | `5434` | Local host port for PostgreSQL; keeps the native PostgreSQL 18 service on 5432 untouched |
 | `BACKEND_PORT` | `8080` | Local host port for the backend API |
 | `FRONTEND_PORT` | `3000` | Local host port for the frontend |
+| `ADMIN_USERNAME` | — | Initial Administrator login, used only while `app_user` is empty |
+| `ADMIN_INITIAL_PASSWORD` | — | Temporary Administrator password, used only while `app_user` is empty; forced change at first login. Remove it from `.env` after the account exists if desired; the app still starts |
+| `SESSION_COOKIE_SECURE` | `true` | `false` for local HTTP development; `true` behind HTTPS/production |
+| `SWAGGER_ENABLED` | `true` | Enables Swagger/OpenAPI; production compose sets `false` unless overridden |
 | `APP_DOMAIN` | placeholder | Production domain used by Caddy |
 | `ACME_EMAIL` | placeholder | Production ACME contact email used by Caddy |
+
+Never commit `.env`, paste its values into logs or pass `ADMIN_INITIAL_PASSWORD` on a command line.
+
+### Administrator bootstrap and password
+
+- On startup, if `app_user` has no rows, the backend creates one enabled `ADMIN` from `ADMIN_USERNAME` and `ADMIN_INITIAL_PASSWORD`, storing only a bcrypt hash. The values are never logged.
+- The initial password must be 12–128 characters with uppercase, lowercase, digit and symbol, without whitespace, and must not contain the username (case-insensitive). Missing or weak values fail startup with an error naming the variable, never the value. Correct the value in `.env` and restart the backend if this happens.
+- If an account already exists, bootstrap is skipped: existing credentials are never overwritten, and `ADMIN_INITIAL_PASSWORD` may be removed from `.env`.
+- At first login the Administrator must set a new password before using protected pages or APIs.
+- Five consecutive failed logins lock the account for 15 minutes; a successful login clears the failure count. Logout invalidates the session immediately.
+
+To reset a forgotten password from the server, run from Git Bash/WSL with the local `db` service running:
+
+```bash
+bash scripts/reset-admin-password.sh <username>
+```
+
+The script prompts twice for a new temporary password without echo, sends it over stdin (not command-line arguments or environment), clears the lockout and failure count, and forces a password change at next login. The backend image is rebuilt if needed. Existing sessions are rejected on their next request after the reset; restarting the backend also drops them immediately:
+
+```bash
+docker compose restart backend
+```
+
+Swagger/OpenAPI (`/swagger-ui/**`, `/v3/api-docs/**`) requires an authenticated ADMIN session and can be disabled with `SWAGGER_ENABLED=false`. `/actuator/health` is public and returns no details.
+
+### Authentication API and CSRF
+
+The API exposes `GET /api/v1/auth/session`, `POST /api/v1/auth/login`, `POST /api/v1/auth/logout` and `POST /api/v1/auth/change-password`. Browser clients should call `GET /api/v1/auth/session` first (a 401 still issues the `XSRF-TOKEN` cookie) and send that cookie value in the `X-XSRF-TOKEN` header on every state-changing request. Session cookies are HttpOnly/SameSite=Lax with a 30-minute idle timeout; CSRF cookies are SameSite=Lax and Secure when session cookies are secure.
 
 ### Existing database data
 
@@ -124,7 +156,7 @@ The restore script asks for explicit confirmation, takes a safety backup first, 
 
 `compose.prod.yaml` runs `db`, `backend`, `frontend` and `caddy`. Only `caddy` publishes ports (80 and 443); the database and application services stay on the internal Docker network. Caddy terminates HTTPS for `APP_DOMAIN` and proxies to the frontend nginx container, which proxies `/api/` to the backend.
 
-> **Do not start or deploy the production stack until authentication/login is implemented.** The application currently has no login or authorization. `compose.prod.yaml` is provided and validated as configuration only; it has not been deployed.
+> **Do not start or deploy the production stack until frontend login and the route guard are implemented and verified (P1-3/P1-4).** The backend authentication API and deny-by-default ADMIN guard are implemented, but the frontend still has no `/login` page or route guard. `compose.prod.yaml` is provided and validated as configuration only; it has not been deployed.
 
 Before any future production use, set a real `APP_DOMAIN` and `ACME_EMAIL` in `.env`. To validate the configuration without starting it:
 
