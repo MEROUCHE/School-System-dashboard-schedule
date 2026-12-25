@@ -131,6 +131,8 @@ cd backend
 ./mvnw test        # Windows: .\mvnw.cmd test
 ```
 
+`AuthIntegrationTest` enumerates every protected API route to verify anonymous requests get `401` and non-ADMIN roles get `403` without data, exercises the seeded Administrator first-login/password-change/logout lifecycle, and proves state-changing requests without a valid CSRF token return `403` without changing data.
+
 Frontend build and lint:
 
 ```bash
@@ -164,7 +166,7 @@ The restore script asks for explicit confirmation, takes a safety backup first, 
 
 `compose.prod.yaml` runs `db`, `backend`, `frontend` and `caddy`. Only `caddy` publishes ports (80 and 443); the database and application services stay on the internal Docker network. Caddy terminates HTTPS for `APP_DOMAIN` and proxies to the frontend nginx container, which proxies `/api/` to the backend.
 
-> **Do not start or deploy the production stack until the remaining authentication integration tests and full P1 exit gate are complete (P1-4).** Backend authentication (P1-2) and the frontend login, route guard, forced password change and authenticated shell (P1-3) are implemented and the frontend flow has been browser-verified against an isolated temporary backend; P1-4 full-stack integration tests remain. `compose.prod.yaml` is provided and validated as configuration only; it has not been deployed.
+> **Do not start or deploy the production stack yet.** The P1 authentication exit gate is complete (P1-2 backend authentication, P1-3 frontend login/route guard/forced password change/shell, and P1-4 authentication integration tests are Done), but remaining V1 functionality and release gates (`P8-1`–`P8-8`) are not. `compose.prod.yaml` is provided and validated as configuration only; it has not been deployed.
 
 Before any future production use, set a real `APP_DOMAIN` and `ACME_EMAIL` in `.env`. To validate the configuration without starting it:
 
