@@ -271,6 +271,8 @@ export const strings = {
       noActiveClass: 'No active class',
       enrollAction: 'Enroll',
       overWeeklyLimit: (limit) => `Over the ${limit}-hour weekly limit`,
+      wouldExceedWeeklyLimit: (projected, limit) =>
+        `Would reach ${projected} of ${limit} weekly hours`,
       statusChange: 'Change status',
       statusChangeTitle: 'Change enrollment status',
       removeStudent: 'Remove enrollment',
